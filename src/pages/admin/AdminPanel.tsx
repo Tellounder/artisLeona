@@ -157,6 +157,28 @@ const ORDER_TABS: Array<{
   },
 ];
 
+const KITCHEN_COLUMNS: Array<{
+  status: Extract<OrderStatus, "PENDING" | "PREPARING" | "CONFIRMED">;
+  label: string;
+  helper: string;
+}> = [
+  {
+    status: "PENDING",
+    label: "Tomar pedido",
+    helper: "Aceptá y empezá la preparación.",
+  },
+  {
+    status: "PREPARING",
+    label: "En cocina",
+    helper: "Dejá listo el empaquetado.",
+  },
+  {
+    status: "CONFIRMED",
+    label: "Listo para entregar",
+    helper: "Avisá al repartidor o cliente.",
+  },
+];
+
 type StatusFilterId = "all" | "active" | "pending" | "preparing" | "confirmed" | "fulfilled" | "cancelled";
 
 const STATUS_FILTERS: Array<{ id: StatusFilterId; label: string; statuses?: OrderStatus[] }> = [
@@ -244,6 +266,11 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     danger: ordersStyles.actionDanger,
     ghost: "",
   };
+  const kitchenActionClassMap: Record<string, string> = {
+    primary: ordersStyles.kitchenActionPrimary,
+    neutral: ordersStyles.kitchenActionNeutral,
+    danger: ordersStyles.kitchenActionDanger,
+  };
 
   const [activeSection, setActiveSection] = useState<AdminSectionId>(initialSection);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -311,6 +338,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     backlog: true,
   });
   const [ordersTab, setOrdersTab] = useState<OrderTabId>("pipeline");
+  const [ordersView, setOrdersView] = useState<"default" | "kitchen">("default");
   const [listVisibleLimit, setListVisibleLimit] = useState<number>(
     ORDER_TABS.find((tab) => tab.id === "fulfilled")?.defaultLimit ?? 40
   );
@@ -839,6 +867,12 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     }
   }, [ordersTab]);
 
+  useEffect(() => {
+    if (ordersView === "kitchen" && ordersTab !== "pipeline") {
+      setOrdersTab("pipeline");
+    }
+  }, [ordersView, ordersTab]);
+
   if (!user) {
     return null;
   }
@@ -1174,6 +1208,24 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
             <p>Visualizá el flujo completo: pendientes, preparación, listos y completados.</p>
           </div>
           <div className="admin-section__actions">
+            <div className={ordersStyles.viewToggle} role="group" aria-label="Modo de visualización">
+              <button
+                type="button"
+                className={cn(ordersStyles.viewToggleButton, ordersView === "default" && ordersStyles.viewToggleButtonActive)}
+                onClick={() => setOrdersView("default")}
+                aria-pressed={ordersView === "default"}
+              >
+                Estándar
+              </button>
+              <button
+                type="button"
+                className={cn(ordersStyles.viewToggleButton, ordersView === "kitchen" && ordersStyles.viewToggleButtonActive)}
+                onClick={() => setOrdersView("kitchen")}
+                aria-pressed={ordersView === "kitchen"}
+              >
+                Modo cocina
+              </button>
+            </div>
             <button type="button" className="btn-ghost btn-pill" onClick={loadOrders} disabled={ordersLoading}>
               {ordersLoading ? "Actualizando…" : "Actualizar"}
             </button>
@@ -1258,24 +1310,26 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           </div>
         </div>
 
-        <nav className={ordersStyles.tabBar} role="tablist" aria-label="Filtrar pedidos por estado">
-          {ORDER_TABS.map((tab) => {
-            const isActive = ordersTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={cn(ordersStyles.tabButton, isActive && ordersStyles.tabButtonActive)}
-                onClick={() => setOrdersTab(tab.id)}
-              >
-                <span>{tab.label}</span>
-                <small>{tab.helper}</small>
-              </button>
-            );
-          })}
-        </nav>
+        {ordersView === "default" && (
+          <nav className={ordersStyles.tabBar} role="tablist" aria-label="Filtrar pedidos por estado">
+            {ORDER_TABS.map((tab) => {
+              const isActive = ordersTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={cn(ordersStyles.tabButton, isActive && ordersStyles.tabButtonActive)}
+                  onClick={() => setOrdersTab(tab.id)}
+                >
+                  <span>{tab.label}</span>
+                  <small>{tab.helper}</small>
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
         <div className={ordersStyles.stats}>
           {stats.map((stat) => (
@@ -1288,62 +1342,226 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         </div>
 
         <div className={ordersStyles.workspace}>
-          <div className={ordersStyles.pipeline}>
-            {isPipelineView ? (
-              pipelineColumns.map((column) => {
+          {ordersView === "kitchen" ? (
+            <div className={ordersStyles.kitchenWorkspace}>
+              {KITCHEN_COLUMNS.map((column) => {
                 const columnOrders = ordersByStatus[column.status];
                 return (
-                  <section key={column.status} className={ordersStyles.column}>
+                  <section key={column.status} className={ordersStyles.kitchenColumn}>
                     <header>
                       <div>
                         <span>{column.label}</span>
                         <small>{column.helper}</small>
                       </div>
-                      <span className={ordersStyles.badge}>{columnOrders.length}</span>
+                      <span className={ordersStyles.kitchenCount}>{columnOrders.length}</span>
                     </header>
                     {columnOrders.length === 0 ? (
-                      <p className={ordersStyles.empty}>Sin pedidos en esta etapa.</p>
+                      <p className={ordersStyles.kitchenEmpty}>Sin pedidos en esta etapa.</p>
                     ) : (
-                      <div className={ordersStyles.list}>
+                      <ul className={ordersStyles.kitchenCards}>
                         {columnOrders.map((order) => {
                           const customerName = order.metadata?.customer?.name ?? "Sin identificar";
                           const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
-                          const placedAt = order.placedAt ?? order.createdAt;
-                        const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
-                        const isSelected = selectedOrderId === order.id;
-                        const cardActions = renderOrderActions(order);
-                        const slaExceeded =
-                          order.status === "PENDING" &&
-                          order.placedAt &&
-                          (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
-                        return (
-                          <article
-                            key={order.id}
-                            className={cn(
-                              ordersStyles.card,
-                              isSelected && ordersStyles.cardActive,
-                              slaExceeded && ordersStyles.cardAlert
-                            )}
-                            onClick={() => setSelectedOrderId(order.id)}
-                          >
-                              <div className={ordersStyles.cardHead}>
-                                <span className={ordersStyles.cardCode}>PT {formatOrderCode(order.number)}</span>
+                          const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
+                          const placedAt = order.preparingAt ?? order.placedAt ?? order.createdAt;
+                          const cardActions = renderOrderActions(order);
+                          const slaExceeded =
+                            order.status === "PENDING" &&
+                            order.placedAt &&
+                            (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                          const itemsPreview = order.normalizedItems.slice(0, 3);
+                          return (
+                            <li
+                              key={order.id}
+                              className={cn(
+                                ordersStyles.kitchenCard,
+                                slaExceeded && ordersStyles.kitchenCardAlert
+                              )}
+                            >
+                              <div className={ordersStyles.kitchenCardHead}>
+                                <span className={ordersStyles.kitchenCode}>PT {formatOrderCode(order.number)}</span>
                                 <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
                                   {statusLabels[order.status]}
                                 </span>
                               </div>
-                              <div className={ordersStyles.cardBody}>
-                                <p className={ordersStyles.cardCustomer}>{customerName}</p>
-                                <p className={ordersStyles.cardAddress} title={address}>
-                                  {address}
-                                </p>
-                                <div className={ordersStyles.cardMeta}>
-                                  <span>{total}</span>
+                              <div className={ordersStyles.kitchenCardBody}>
+                                <p className={ordersStyles.kitchenCustomer}>{customerName}</p>
+                                <p className={ordersStyles.kitchenMeta}>
                                   <span>{shortTimeFormatter.format(new Date(placedAt))}</span>
-                                </div>
+                                  <span>{total}</span>
+                                </p>
+                                <p className={ordersStyles.kitchenAddress}>{address}</p>
+                                <ul className={ordersStyles.kitchenItems}>
+                                  {itemsPreview.map((item) => (
+                                    <li key={`${order.id}-${item.label}`}>
+                                      <span>{item.label}</span>
+                                      <strong>x{item.quantity}</strong>
+                                    </li>
+                                  ))}
+                                  {order.normalizedItems.length > itemsPreview.length && (
+                                    <li className={ordersStyles.kitchenItemsMore}>
+                                      +{order.normalizedItems.length - itemsPreview.length} ítem(s)
+                                    </li>
+                                  )}
+                                </ul>
                               </div>
                               {cardActions.length > 0 && (
-                                <div className={ordersStyles.actionGroup}>
+                                <div className={ordersStyles.kitchenActions}>
+                                  {cardActions.map((action) => (
+                                    <button
+                                      key={action.key}
+                                      type="button"
+                                      className={cn(
+                                        ordersStyles.kitchenAction,
+                                        kitchenActionClassMap[action.intent] ?? ordersStyles.kitchenActionNeutral
+                                      )}
+                                      onClick={() => action.handler()}
+                                      disabled={actionLoadingId === order.id || ordersLoading}
+                                    >
+                                      {action.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          ) : (
+            <>
+              <div className={ordersStyles.pipeline}>
+                {isPipelineView ? (
+                  pipelineColumns.map((column) => {
+                    const columnOrders = ordersByStatus[column.status];
+                    return (
+                      <section key={column.status} className={ordersStyles.column}>
+                        <header>
+                          <div>
+                            <span>{column.label}</span>
+                            <small>{column.helper}</small>
+                          </div>
+                          <span className={ordersStyles.badge}>{columnOrders.length}</span>
+                        </header>
+                        {columnOrders.length === 0 ? (
+                          <p className={ordersStyles.empty}>Sin pedidos en esta etapa.</p>
+                        ) : (
+                          <div className={ordersStyles.list}>
+                            {columnOrders.map((order) => {
+                              const customerName = order.metadata?.customer?.name ?? "Sin identificar";
+                              const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
+                              const placedAt = order.placedAt ?? order.createdAt;
+                              const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
+                              const isSelected = selectedOrderId === order.id;
+                              const cardActions = renderOrderActions(order);
+                              const slaExceeded =
+                                order.status === "PENDING" &&
+                                order.placedAt &&
+                                (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                              return (
+                                <article
+                                  key={order.id}
+                                  className={cn(
+                                    ordersStyles.card,
+                                    isSelected && ordersStyles.cardActive,
+                                    slaExceeded && ordersStyles.cardAlert
+                                  )}
+                                  onClick={() => setSelectedOrderId(order.id)}
+                                >
+                                  <div className={ordersStyles.cardHead}>
+                                    <span className={ordersStyles.cardCode}>PT {formatOrderCode(order.number)}</span>
+                                    <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
+                                      {statusLabels[order.status]}
+                                    </span>
+                                  </div>
+                                  <div className={ordersStyles.cardBody}>
+                                    <p className={ordersStyles.cardCustomer}>{customerName}</p>
+                                    <p className={ordersStyles.cardAddress} title={address}>
+                                      {address}
+                                    </p>
+                                    <div className={ordersStyles.cardMeta}>
+                                      <span>{total}</span>
+                                      <span>{shortTimeFormatter.format(new Date(placedAt))}</span>
+                                    </div>
+                                  </div>
+                                  {cardActions.length > 0 && (
+                                    <div className={ordersStyles.actionGroup}>
+                                      {cardActions.map((action) => (
+                                        <button
+                                          key={action.key}
+                                          type="button"
+                                          className={cn(ordersStyles.actionChip, actionClassMap[action.intent] ?? ordersStyles.actionSecondary)}
+                                          onClick={(event) => {
+                                            event.stopPropagation();
+                                            action.handler();
+                                          }}
+                                          disabled={actionLoadingId === order.id || ordersLoading}
+                                        >
+                                          {action.label}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </article>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })
+                ) : (
+                  <section className={ordersStyles.listPanel} aria-live="polite">
+                    <header className={ordersStyles.listHeader}>
+                      <div>
+                        <span>{tabConfig.label}</span>
+                        <small>{sortedTabOrders.length} pedidos</small>
+                      </div>
+                    </header>
+                    {visibleTabOrders.length === 0 ? (
+                      <p className={ordersStyles.empty}>No hay pedidos en este estado.</p>
+                    ) : (
+                      <ul className={ordersStyles.listRows}>
+                        {visibleTabOrders.map((order) => {
+                          const customerName = order.metadata?.customer?.name ?? "Sin identificar";
+                          const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
+                          const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
+                          const placedAt = order.fulfilledAt ?? order.confirmedAt ?? order.preparingAt ?? order.placedAt ?? order.createdAt;
+                          const isSelected = selectedOrderId === order.id;
+                          const cardActions = renderOrderActions(order);
+                          const slaExceeded =
+                            order.status === "PENDING" &&
+                            order.placedAt &&
+                            (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                          return (
+                            <li key={order.id} className={cn(ordersStyles.listRow, isSelected && ordersStyles.listRowActive)}>
+                              <button
+                                type="button"
+                                className={cn(
+                                  ordersStyles.listRowButton,
+                                  slaExceeded && ordersStyles.listRowAlert
+                                )}
+                                onClick={() => setSelectedOrderId(order.id)}
+                              >
+                                <div className={ordersStyles.listRowHead}>
+                                  <span className={ordersStyles.cardCode}>PT {formatOrderCode(order.number)}</span>
+                                  <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
+                                    {statusLabels[order.status]}
+                                  </span>
+                                  <span className={ordersStyles.listRowTime}>{shortTimeFormatter.format(new Date(placedAt))}</span>
+                                </div>
+                                <p className={ordersStyles.listRowCustomer}>{customerName}</p>
+                                <p className={ordersStyles.listRowMeta}>
+                                  <span title={address}>{address}</span>
+                                  <span>{total}</span>
+                                </p>
+                              </button>
+                              {cardActions.length > 0 && (
+                                <div className={ordersStyles.listRowActions}>
                                   {cardActions.map((action) => (
                                     <button
                                       key={action.key}
@@ -1360,100 +1578,30 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                                   ))}
                                 </div>
                               )}
-                            </article>
+                            </li>
                           );
                         })}
+                      </ul>
+                    )}
+                    {tabHasMore && (
+                      <div className={ordersStyles.listMore}>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-pill"
+                          onClick={() => setListVisibleLimit((prev) => prev + (tabConfig.defaultLimit ?? 20))}
+                        >
+                          Ver más pedidos
+                        </button>
                       </div>
                     )}
                   </section>
-                );
-              })
-            ) : (
-              <section className={ordersStyles.listPanel} aria-live="polite">
-                <header className={ordersStyles.listHeader}>
-                  <div>
-                    <span>{tabConfig.label}</span>
-                    <small>{sortedTabOrders.length} pedidos</small>
-                  </div>
-                </header>
-                {visibleTabOrders.length === 0 ? (
-                  <p className={ordersStyles.empty}>No hay pedidos en este estado.</p>
-                ) : (
-                  <ul className={ordersStyles.listRows}>
-                    {visibleTabOrders.map((order) => {
-                      const customerName = order.metadata?.customer?.name ?? "Sin identificar";
-                      const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
-                      const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
-                      const placedAt = order.fulfilledAt ?? order.confirmedAt ?? order.preparingAt ?? order.placedAt ?? order.createdAt;
-                      const isSelected = selectedOrderId === order.id;
-                      const cardActions = renderOrderActions(order);
-                      const slaExceeded =
-                        order.status === "PENDING" &&
-                        order.placedAt &&
-                        (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
-                      return (
-                        <li key={order.id} className={cn(ordersStyles.listRow, isSelected && ordersStyles.listRowActive)}>
-                          <button
-                            type="button"
-                            className={cn(
-                              ordersStyles.listRowButton,
-                              slaExceeded && ordersStyles.listRowAlert
-                            )}
-                            onClick={() => setSelectedOrderId(order.id)}
-                          >
-                            <div className={ordersStyles.listRowHead}>
-                              <span className={ordersStyles.cardCode}>PT {formatOrderCode(order.number)}</span>
-                              <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
-                                {statusLabels[order.status]}
-                              </span>
-                              <span className={ordersStyles.listRowTime}>{shortTimeFormatter.format(new Date(placedAt))}</span>
-                            </div>
-                            <p className={ordersStyles.listRowCustomer}>{customerName}</p>
-                            <p className={ordersStyles.listRowMeta}>
-                              <span title={address}>{address}</span>
-                              <span>{total}</span>
-                            </p>
-                          </button>
-                          {cardActions.length > 0 && (
-                            <div className={ordersStyles.listRowActions}>
-                              {cardActions.map((action) => (
-                                <button
-                                  key={action.key}
-                                  type="button"
-                                  className={cn(ordersStyles.actionChip, actionClassMap[action.intent] ?? ordersStyles.actionSecondary)}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    action.handler();
-                                  }}
-                                  disabled={actionLoadingId === order.id || ordersLoading}
-                                >
-                                  {action.label}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
                 )}
-                {tabHasMore && (
-                  <div className={ordersStyles.listMore}>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-pill"
-                      onClick={() => setListVisibleLimit((prev) => prev + (tabConfig.defaultLimit ?? 20))}
-                    >
-                      Ver más pedidos
-                    </button>
-                  </div>
-                )}
-              </section>
-            )}
-          </div>
-          <aside className={ordersStyles.detail} aria-live="polite">
-            {detailContent}
-          </aside>
+              </div>
+              <aside className={ordersStyles.detail} aria-live="polite">
+                {detailContent}
+              </aside>
+            </>
+          )}
         </div>
 
         {isPipelineView && ordersByStatus.CANCELLED.length > 0 && (

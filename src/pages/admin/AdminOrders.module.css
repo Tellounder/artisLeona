@@ -12,6 +12,37 @@
   flex-wrap: wrap;
 }
 
+.viewToggle {
+  display: inline-flex;
+  background: color-mix(in srgb, var(--card) 95%, rgba(255, 255, 255, 0.05));
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  border-radius: 999px;
+  padding: 4px;
+  gap: 4px;
+}
+
+.viewToggleButton {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.viewToggleButton:hover {
+  color: var(--text-strong);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+
+.viewToggleButtonActive {
+  background: color-mix(in srgb, var(--primary) 22%, var(--card) 78%);
+  color: var(--text-strong);
+  box-shadow: 0 8px 18px rgba(200, 16, 46, 0.18);
+}
+
 .titleGroup {
   display: flex;
   flex-direction: column;
@@ -186,6 +217,188 @@
 
 .filterClear {
   margin-left: auto;
+}
+
+.kitchenWorkspace {
+  display: grid;
+  gap: clamp(16px, 3vw, 24px);
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+}
+
+.kitchenColumn {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: calc(var(--radius-md) - 2px);
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--card) 97%, rgba(255, 255, 255, 0.05));
+  padding: clamp(12px, 2.4vw, 18px);
+}
+
+.kitchenColumn header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  color: var(--text-muted);
+}
+
+.kitchenColumn header span:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.kitchenCount {
+  display: inline-flex;
+  min-width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: color-mix(in srgb, var(--primary) 80%, var(--text-strong) 20%);
+  font-weight: 600;
+}
+
+.kitchenEmpty {
+  margin: 0;
+  padding: 18px;
+  border-radius: calc(var(--radius-md) - 2px);
+  border: 1px dashed color-mix(in srgb, var(--border) 65%, transparent);
+  text-align: center;
+  font-size: 0.92rem;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--card) 96%, rgba(255, 255, 255, 0.05));
+}
+
+.kitchenCards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kitchenCard {
+  border-radius: calc(var(--radius-md) - 2px);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.04));
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kitchenCardAlert {
+  border-color: color-mix(in srgb, var(--warning) 55%, transparent);
+  box-shadow: 0 18px 36px rgba(234, 179, 8, 0.24);
+}
+
+.kitchenCardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.kitchenCode {
+  font-weight: 700;
+  color: var(--text-strong);
+  font-size: 1.05rem;
+}
+
+.kitchenCardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--text-base);
+}
+
+.kitchenCustomer {
+  margin: 0;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--text-strong);
+}
+
+.kitchenMeta {
+  margin: 0;
+  display: flex;
+  gap: 12px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.kitchenAddress {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.kitchenItems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.kitchenItems li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.kitchenItems li strong {
+  color: var(--text-strong);
+}
+
+.kitchenItemsMore {
+  font-style: italic;
+}
+
+.kitchenActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kitchenAction {
+  flex: 1 1 auto;
+  min-width: 120px;
+  border-radius: var(--btn-radius);
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kitchenAction:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.08);
+}
+
+.kitchenActionPrimary {
+  background: color-mix(in srgb, var(--primary) 88%, var(--card) 12%);
+  color: var(--text-on-primary);
+}
+
+.kitchenActionNeutral {
+  background: color-mix(in srgb, var(--base-200) 80%, var(--card) 20%);
+  color: var(--text-strong);
+}
+
+.kitchenActionDanger {
+  background: color-mix(in srgb, #ef4444 85%, var(--card) 15%);
+  color: var(--text-on-primary);
 }
 
 .column {
