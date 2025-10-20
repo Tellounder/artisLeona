@@ -157,6 +157,30 @@ const ORDER_TABS: Array<{
   },
 ];
 
+type StatusFilterId = "all" | "active" | "pending" | "preparing" | "confirmed" | "fulfilled" | "cancelled";
+
+const STATUS_FILTERS: Array<{ id: StatusFilterId; label: string; statuses?: OrderStatus[] }> = [
+  { id: "all", label: "Todos" },
+  { id: "active", label: "Activos", statuses: ["PENDING", "PREPARING", "CONFIRMED"] },
+  { id: "pending", label: "Pendientes", statuses: ["PENDING"] },
+  { id: "preparing", label: "En preparación", statuses: ["PREPARING"] },
+  { id: "confirmed", label: "Listos", statuses: ["CONFIRMED"] },
+  { id: "fulfilled", label: "Completados", statuses: ["FULFILLED"] },
+  { id: "cancelled", label: "Cancelados", statuses: ["CANCELLED"] },
+];
+
+type TimeFilterId = "all" | "last15" | "last60" | "today" | "yesterday";
+
+const TIME_FILTERS: Array<{ id: TimeFilterId; label: string }> = [
+  { id: "all", label: "Todo" },
+  { id: "last15", label: "Últimos 15 min" },
+  { id: "last60", label: "Última hora" },
+  { id: "today", label: "Hoy" },
+  { id: "yesterday", label: "Ayer" },
+];
+
+const SLA_PENDING_MINUTES = 12;
+
 const statusLabels: Record<OrderStatus, string> = {
   DRAFT: "Borrador",
   PENDING: "Pendiente",
@@ -290,6 +314,10 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
   const [listVisibleLimit, setListVisibleLimit] = useState<number>(
     ORDER_TABS.find((tab) => tab.id === "fulfilled")?.defaultLimit ?? 40
   );
+  const [statusFilter, setStatusFilter] = useState<StatusFilterId>("active");
+  const [timeFilter, setTimeFilter] = useState<TimeFilterId>("today");
+  const [searchDraft, setSearchDraft] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const toggleOrderFold = (key: keyof OrderFoldState) =>
     setOrderFold((previous) => ({ ...previous, [key]: !previous[key] }));
   const toggleClientFold = (key: keyof ClientFoldState) =>
@@ -546,16 +574,6 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
   }, [loadOrders]);
 
   useEffect(() => {
-    if (orders.length === 0) {
-      setSelectedOrderId(null);
-      return;
-    }
-    if (!selectedOrderId || !orders.some((order) => order.id === selectedOrderId)) {
-      setSelectedOrderId(orders[0]?.id ?? null);
-    }
-  }, [orders, selectedOrderId]);
-
-  useEffect(() => {
     if (!selectedOrderId) {
       setMessages([]);
       return;
@@ -592,6 +610,77 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     }
   }, [activeSection, codesBootstrapped, loadGlobalCoupons]);
 
+  const nowTimestamp = useMemo(() => Date.now(), [orders]);
+  const statusFilterConfig = useMemo(
+    () => STATUS_FILTERS.find((filter) => filter.id === statusFilter),
+    [statusFilter]
+  );
+  const statusFilterSet = useMemo(() => {
+    if (!statusFilterConfig?.statuses || statusFilterConfig.id === "all") {
+      return null;
+    }
+    return new Set(statusFilterConfig.statuses);
+  }, [statusFilterConfig]);
+
+  const timeFilterStart = useMemo(() => {
+    const now = new Date();
+    switch (timeFilter) {
+      case "last15":
+        return new Date(now.getTime() - 15 * 60 * 1000).getTime();
+      case "last60":
+        return new Date(now.getTime() - 60 * 60 * 1000).getTime();
+      case "today": {
+        const date = new Date();
+        date.setHours(0, 0, 0, 0);
+        return date.getTime();
+      }
+      case "yesterday": {
+        const date = new Date();
+        date.setDate(date.getDate() - 1);
+        date.setHours(0, 0, 0, 0);
+        return date.getTime();
+      }
+      default:
+        return null;
+    }
+  }, [timeFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    const hasSearch = normalizedSearch.length > 0;
+    return orders.filter((order) => {
+      if (statusFilterSet && !statusFilterSet.has(order.status)) {
+        return false;
+      }
+      if (timeFilterStart) {
+        const reference =
+          order.fulfilledAt ??
+          order.confirmedAt ??
+          order.preparingAt ??
+          order.placedAt ??
+          order.createdAt;
+        if (!reference || new Date(reference).getTime() < timeFilterStart) {
+          return false;
+        }
+      }
+      if (!hasSearch) {
+        return true;
+      }
+      const orderCode = `PT-${order.number.toString().padStart(5, "0")}`.toLowerCase();
+      const customerName = order.metadata?.customer?.name?.toLowerCase?.() ?? "";
+      const customerEmail = order.metadata?.customer?.email?.toLowerCase?.() ?? "";
+      const customerPhone = order.metadata?.customer?.phone?.toLowerCase?.() ?? "";
+      const address = order.metadata?.delivery?.addressLine?.toLowerCase?.() ?? "";
+      return (
+        orderCode.includes(normalizedSearch) ||
+        customerName.includes(normalizedSearch) ||
+        customerEmail.includes(normalizedSearch) ||
+        customerPhone.includes(normalizedSearch) ||
+        address.includes(normalizedSearch)
+      );
+    });
+  }, [orders, searchQuery, statusFilterSet, timeFilterStart]);
+
   const ordersByStatus = useMemo(() => {
     const buckets: Record<OrderStatus, ApiOrder[]> = {
       DRAFT: [],
@@ -601,16 +690,26 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       FULFILLED: [],
       CANCELLED: [],
     };
-    orders.forEach((order) => {
+    filteredOrders.forEach((order) => {
       buckets[order.status]?.push(order);
     });
     return buckets;
-  }, [orders]);
+  }, [filteredOrders]);
 
   const selectedOrder = useMemo(
-    () => (selectedOrderId ? orders.find((order) => order.id === selectedOrderId) ?? null : null),
-    [orders, selectedOrderId]
+    () => (selectedOrderId ? filteredOrders.find((order) => order.id === selectedOrderId) ?? null : null),
+    [filteredOrders, selectedOrderId]
   );
+
+  useEffect(() => {
+    if (filteredOrders.length === 0) {
+      setSelectedOrderId(null);
+      return;
+    }
+    if (!selectedOrderId || !filteredOrders.some((order) => order.id === selectedOrderId)) {
+      setSelectedOrderId(filteredOrders[0].id);
+    }
+  }, [filteredOrders, selectedOrderId]);
 
   const filteredCustomers = useMemo(() => {
     if (!customerSearch.trim()) return customers;
@@ -625,8 +724,6 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     });
   }, [customerSearch, customers]);
 
-  const now = Date.now();
-
   const discountsBuckets = useMemo(() => {
     const active: ApiDiscountCode[] = [];
     const scheduled: ApiDiscountCode[] = [];
@@ -634,16 +731,16 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     discountCodes.forEach((discount) => {
       const startsAt = discount.startsAt ? Date.parse(discount.startsAt) : null;
       const expiresAt = discount.expiresAt ? Date.parse(discount.expiresAt) : null;
-      if (expiresAt && expiresAt < now) {
+      if (expiresAt && expiresAt < nowTimestamp) {
         expired.push(discount);
-      } else if (startsAt && startsAt > now) {
+      } else if (startsAt && startsAt > nowTimestamp) {
         scheduled.push(discount);
       } else {
         active.push(discount);
       }
     });
     return { active, scheduled, expired };
-  }, [discountCodes, now]);
+  }, [discountCodes, nowTimestamp]);
 
   const discountMetrics = useMemo(() => {
     const totalRedemptions = discountCodes.reduce(
@@ -697,6 +794,20 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       (sum, order) => sum + (order.totalNet ?? order.totalGross ?? 0),
       0
     );
+    const waitsActive = [...pending, ...preparing, ...confirmed].map((order) => {
+      const reference = order.preparingAt ?? order.placedAt ?? order.createdAt;
+      return reference ? (Date.now() - new Date(reference).getTime()) / 60000 : 0;
+    });
+    const avgWait = waitsActive.length
+      ? waitsActive.reduce((acc, value) => acc + value, 0) / waitsActive.length
+      : 0;
+    const maxWait = waitsActive.length ? Math.max(...waitsActive) : 0;
+    const slaBreaches = pending.filter((order) => {
+      const reference = order.placedAt ?? order.createdAt;
+      if (!reference) return false;
+      const diffMinutes = (Date.now() - new Date(reference).getTime()) / 60000;
+      return diffMinutes >= SLA_PENDING_MINUTES;
+    }).length;
     return {
       pendingCount: pending.length,
       preparingCount: preparing.length,
@@ -706,9 +817,18 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       avgTicket,
       fulfilledToday: fulfilledToday.length,
       fulfilledTodayValue,
-      totalOrders: orders.length,
+      totalOrders: filteredOrders.length,
+      avgWait,
+      maxWait,
+      slaBreaches,
     };
-  }, [orders.length, ordersByStatus.CONFIRMED, ordersByStatus.FULFILLED, ordersByStatus.PENDING, ordersByStatus.PREPARING]);
+  }, [
+    filteredOrders.length,
+    ordersByStatus.CONFIRMED,
+    ordersByStatus.FULFILLED,
+    ordersByStatus.PENDING,
+    ordersByStatus.PREPARING,
+  ]);
 
   useEffect(() => {
     const tabConfig = ORDER_TABS.find((tab) => tab.id === ordersTab);
@@ -828,7 +948,15 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
 
     const tabConfig = ORDER_TABS.find((tab) => tab.id === ordersTab) ?? ORDER_TABS[0];
     const isPipelineView = tabConfig.id === "pipeline";
-    const pipelineColumns = ORDER_PIPELINE.filter((column) => column.status !== "FULFILLED");
+    const pipelineColumns = ORDER_PIPELINE.filter((column) => {
+      if (column.status === "FULFILLED") {
+        return false;
+      }
+      if (!statusFilterSet) {
+        return true;
+      }
+      return statusFilterSet.has(column.status);
+    });
     const tabOrders = isPipelineView
       ? []
       : tabConfig.statuses?.flatMap((status) => ordersByStatus[status] ?? []) ?? [];
@@ -1053,6 +1181,83 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         </header>
         {ordersError && <p className="admin-notice admin-notice--error">{ordersError}</p>}
 
+        <div className={ordersStyles.filters} role="group" aria-label="Filtros de pedidos">
+          <div className={ordersStyles.filterGroup}>
+            <span className={ordersStyles.filterLabel}>Estado</span>
+            <div className={ordersStyles.filterSegmentation}>
+              {STATUS_FILTERS.map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  className={cn(
+                    ordersStyles.filterChip,
+                    statusFilter === filter.id && ordersStyles.filterChipActive
+                  )}
+                  onClick={() => setStatusFilter(filter.id)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={ordersStyles.filterGroup}>
+            <span className={ordersStyles.filterLabel}>Tiempo</span>
+            <div className={ordersStyles.filterSegmentation}>
+              {TIME_FILTERS.map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  className={cn(
+                    ordersStyles.filterChip,
+                    timeFilter === filter.id && ordersStyles.filterChipActive
+                  )}
+                  onClick={() => setTimeFilter(filter.id)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className={ordersStyles.filterGroup}>
+            <label className={ordersStyles.filterLabel} htmlFor="orders-search-input">
+              Buscar
+            </label>
+            <div className={ordersStyles.filterInline}>
+              <input
+                id="orders-search-input"
+                type="search"
+                placeholder="Nombre, email o código PT"
+                value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    setSearchQuery(searchDraft);
+                  }
+                }}
+                className={ordersStyles.filterInput}
+              />
+              <button type="button" className="btn-secondary btn-sm" onClick={() => setSearchQuery(searchDraft)}>
+                Buscar
+              </button>
+              {searchQuery && (
+                <button
+                  type="button"
+                  className={cn("btn-soft btn-sm", ordersStyles.filterClear)}
+                  onClick={() => {
+                    setSearchDraft("");
+                    setSearchQuery("");
+                  }}
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
         <nav className={ordersStyles.tabBar} role="tablist" aria-label="Filtrar pedidos por estado">
           {ORDER_TABS.map((tab) => {
             const isActive = ordersTab === tab.id;
@@ -1104,15 +1309,23 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                           const customerName = order.metadata?.customer?.name ?? "Sin identificar";
                           const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
                           const placedAt = order.placedAt ?? order.createdAt;
-                          const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
-                          const isSelected = selectedOrderId === order.id;
-                          const cardActions = renderOrderActions(order);
-                          return (
-                            <article
-                              key={order.id}
-                              className={cn(ordersStyles.card, isSelected && ordersStyles.cardActive)}
-                              onClick={() => setSelectedOrderId(order.id)}
-                            >
+                        const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
+                        const isSelected = selectedOrderId === order.id;
+                        const cardActions = renderOrderActions(order);
+                        const slaExceeded =
+                          order.status === "PENDING" &&
+                          order.placedAt &&
+                          (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                        return (
+                          <article
+                            key={order.id}
+                            className={cn(
+                              ordersStyles.card,
+                              isSelected && ordersStyles.cardActive,
+                              slaExceeded && ordersStyles.cardAlert
+                            )}
+                            onClick={() => setSelectedOrderId(order.id)}
+                          >
                               <div className={ordersStyles.cardHead}>
                                 <span className={ordersStyles.cardCode}>PT {formatOrderCode(order.number)}</span>
                                 <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
@@ -1174,11 +1387,18 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                       const placedAt = order.fulfilledAt ?? order.confirmedAt ?? order.preparingAt ?? order.placedAt ?? order.createdAt;
                       const isSelected = selectedOrderId === order.id;
                       const cardActions = renderOrderActions(order);
+                      const slaExceeded =
+                        order.status === "PENDING" &&
+                        order.placedAt &&
+                        (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
                       return (
                         <li key={order.id} className={cn(ordersStyles.listRow, isSelected && ordersStyles.listRowActive)}>
                           <button
                             type="button"
-                            className={ordersStyles.listRowButton}
+                            className={cn(
+                              ordersStyles.listRowButton,
+                              slaExceeded && ordersStyles.listRowAlert
+                            )}
                             onClick={() => setSelectedOrderId(order.id)}
                           >
                             <div className={ordersStyles.listRowHead}>
