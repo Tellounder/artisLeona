@@ -3178,14 +3178,16 @@
   background: rgba(12, 6, 6, 0.65);
   backdrop-filter: blur(6px);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 18px;
+  padding: clamp(70px, 14vh, 96px) clamp(14px, 4vw, 24px) clamp(24px, 6vw, 40px);
+  overflow-y: auto;
   z-index: 160;
 }
 
 .admin-modal__box {
   width: var(--modal-size-s);
+  max-height: calc(100vh - clamp(120px, 18vh, 140px));
   background: color-mix(in srgb, var(--admin-surface) 96%, transparent);
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--admin-border) 70%, transparent);
@@ -3193,6 +3195,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  overflow-y: auto;
 }
 
 .admin-modal__header {
@@ -3502,11 +3505,13 @@
   }
 
   .admin-modal {
+    align-items: center;
     padding: 24px;
   }
 
   .admin-modal__box {
     width: min(480px, 92vw);
+    max-height: min(88vh, 720px);
     border-radius: 24px;
   }
 
