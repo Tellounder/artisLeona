@@ -311,7 +311,7 @@ const resolveItemSection = (item: ApiMenuItem, categories: ApiMenuCategory[]): M
   return resolveMenuSection(category);
 };
 
-const MAX_IMAGE_SIZE = 1.2 * 1024 * 1024; // ≈1.2 MB
+const MAX_IMAGE_SIZE = 450 * 1024; // ≈450 KB para mantener la request ligera
 
 export function AdminPublishSection() {
   const [menuCategories, setMenuCategories] = useState<ApiMenuCategory[]>([]);
@@ -494,7 +494,7 @@ export function AdminPublishSection() {
       if (file.size > MAX_IMAGE_SIZE) {
         const kb = Math.round(file.size / 102.4) / 10;
         const limitKb = Math.round(MAX_IMAGE_SIZE / 102.4) / 10;
-        const message = `La imagen pesa ${kb.toFixed(1)} KB. Subí una imagen de hasta ${limitKb.toFixed(1)} KB.`;
+        const message = `La imagen pesa ${kb.toFixed(1)} KB. Subí una imagen de hasta ${limitKb.toFixed(1)} KB (ideal < 400 KB).`;
         setImageError(message);
         setMenuFeedback({ kind: "error", message });
         return;
