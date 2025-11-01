@@ -10,6 +10,53 @@ type FetchOptions = RequestInit & {
   authMode?: AuthMode;
 };
 
+export type ApiMenuItemOption = {
+  id: string;
+  label: string;
+  description?: string | null;
+  priceModifier?: number | null;
+  sortOrder: number;
+  isDefault: boolean;
+};
+
+export type ApiMenuItem = {
+  id: string;
+  categoryId: string;
+  productId?: string | null;
+  slug: string;
+  name: string;
+  shortName?: string | null;
+  description?: string | null;
+  imageUrl?: string | null;
+  badgeLabel?: string | null;
+  highlight: boolean;
+  basePrice: number;
+  originalPrice?: number | null;
+  isLocked: boolean;
+  requiresSide: boolean;
+  isShareable: boolean;
+  isVisible: boolean;
+  sortOrder: number;
+  metadata?: Record<string, unknown> | null;
+  options: ApiMenuItemOption[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApiMenuCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+  heroTitle?: string | null;
+  heroSubtitle?: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  items: ApiMenuItem[];
+};
+
 async function request<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const url = `${API_URL}${path}`;
   const { json, authMode = 'none', ...init } = options;
@@ -254,6 +301,148 @@ export const api = {
     return request<ApiDiscountCode[]>(`/users/discount-codes${search ? `?${search}` : ''}`, {
       authMode: 'required',
     });
+  },
+
+  menu: {
+    listCategories(includeInactive = false) {
+      const query = includeInactive ? '?includeInactive=true' : '';
+      return request<ApiMenuCategory[]>(`/menu/categories${query}`, { authMode: 'required' });
+    },
+
+    createCategory(payload: {
+      name: string;
+      slug?: string;
+      description?: string;
+      heroTitle?: string;
+      heroSubtitle?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    }) {
+      return request<ApiMenuCategory>(`/menu/categories`, {
+        method: 'POST',
+        json: payload,
+        authMode: 'required',
+      });
+    },
+
+    updateCategory(
+      categoryId: string,
+      payload: {
+        name?: string;
+        slug?: string;
+        description?: string;
+        heroTitle?: string;
+        heroSubtitle?: string;
+        sortOrder?: number;
+        isActive?: boolean;
+      },
+    ) {
+      return request<ApiMenuCategory>(`/menu/categories/${categoryId}`, {
+        method: 'PATCH',
+        json: payload,
+        authMode: 'required',
+      });
+    },
+
+    archiveCategory(categoryId: string) {
+      return request<ApiMenuCategory>(`/menu/categories/${categoryId}`, {
+        method: 'DELETE',
+        authMode: 'required',
+      });
+    },
+
+    listItems(categoryId?: string) {
+      const query = categoryId ? `?categoryId=${categoryId}` : '';
+      return request<ApiMenuItem[]>(`/menu/items${query}`, { authMode: 'required' });
+    },
+
+    createItem(payload: {
+      categoryId: string;
+      productId?: string;
+      slug?: string;
+      name: string;
+      shortName?: string;
+      description?: string;
+      imageUrl?: string;
+      badgeLabel?: string;
+      highlight?: boolean;
+      basePrice: number;
+      originalPrice?: number;
+      isLocked?: boolean;
+      requiresSide?: boolean;
+      isShareable?: boolean;
+      isVisible?: boolean;
+      sortOrder?: number;
+      metadata?: Record<string, unknown>;
+      options?: Array<{
+        label: string;
+        description?: string;
+        priceModifier?: number;
+        sortOrder?: number;
+        isDefault?: boolean;
+      }>;
+    }) {
+      return request<ApiMenuItem>(`/menu/items`, {
+        method: 'POST',
+        json: payload,
+        authMode: 'required',
+      });
+    },
+
+    updateItem(
+      itemId: string,
+      payload: {
+        categoryId?: string;
+        productId?: string | null;
+        slug?: string;
+        name?: string;
+        shortName?: string | null;
+        description?: string | null;
+        imageUrl?: string | null;
+        badgeLabel?: string | null;
+        highlight?: boolean;
+        basePrice?: number;
+        originalPrice?: number | null;
+        isLocked?: boolean;
+        requiresSide?: boolean;
+        isShareable?: boolean;
+        isVisible?: boolean;
+        sortOrder?: number;
+        metadata?: Record<string, unknown> | null;
+        options?: Array<{
+          label: string;
+          description?: string;
+          priceModifier?: number;
+          sortOrder?: number;
+          isDefault?: boolean;
+        }> | null;
+      },
+    ) {
+      return request<ApiMenuItem>(`/menu/items/${itemId}`, {
+        method: 'PATCH',
+        json: payload,
+        authMode: 'required',
+      });
+    },
+
+    updateItemVisibility(itemId: string, visible: boolean) {
+      return request<ApiMenuItem>(`/menu/items/${itemId}/visibility?visible=${visible ? 'true' : 'false'}`, {
+        method: 'PATCH',
+        authMode: 'required',
+      });
+    },
+
+    removeItem(itemId: string, hard = false) {
+      const query = hard ? '?hard=true' : '';
+      return request<{ id: string; removed?: boolean } | ApiMenuItem>(`/menu/items/${itemId}${query}`, {
+        method: 'DELETE',
+        authMode: 'required',
+      });
+    },
+
+    getPublicMenu() {
+      return request<ApiMenuCategory[]>(`/menu/public`);
+    },
   },
 };
 

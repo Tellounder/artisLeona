@@ -9,6 +9,7 @@ import { useUpsell } from "hooks/useUpsell";
 import { useUserDataLoader } from "hooks/useUserDataLoader";
 import { UpsellModal } from "components/cart/UpsellModal";
 import { SubmittingOverlay } from "components/common/SubmittingOverlay";
+import { Skeleton } from "components/ui/Skeleton";
 import { waLink } from "utils/format";
 import { api, type CreateOrderPayload } from "utils/api";
 import { EXTRAS, WHATSAPP_NUMBER } from "utils/constants";
@@ -76,6 +77,7 @@ const Checkout: React.FC = () => {
   const showTimeoutRef = useRef<number | null>(null);
   const submitDelayRef = useRef<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [prefillLoading, setPrefillLoading] = useState(false);
   const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [availableDiscounts, setAvailableDiscounts] = useState<DiscountEntry[]>([]);
@@ -222,16 +224,19 @@ const Checkout: React.FC = () => {
       } catch {
         /* noop */
       }
+      setPrefillLoading(false);
     }
     wasRegisteredRef.current = isRegistered;
   }, [clearDiscount, isRegistered]);
 
   useEffect(() => {
     if (!isRegistered || !backendUserId) {
+      setPrefillLoading(false);
       return;
     }
 
     let isMounted = true;
+    setPrefillLoading(true);
 
     ensureUserData()
       .then((bundle) => {
@@ -282,6 +287,11 @@ const Checkout: React.FC = () => {
       })
       .catch((error) => {
         console.error("No se pudieron cargar los descuentos disponibles", error);
+      })
+      .finally(() => {
+        if (isMounted) {
+          setPrefillLoading(false);
+        }
       });
 
     return () => {
@@ -1001,6 +1011,63 @@ const Checkout: React.FC = () => {
     </div>
   );
 
+  const CheckoutFormSkeleton: React.FC = () => (
+    <div className="checkout-form-grid checkout-form-grid--skeleton" aria-hidden="true">
+      {Array.from({ length: 5 }).map((_, index) => (
+        <div key={`checkout-skeleton-field-${index}`} className="checkout-skeleton__field">
+          <Skeleton width="48%" height={12} />
+          <Skeleton width="100%" height={48} radius="md" />
+        </div>
+      ))}
+    </div>
+  );
+
+  const CheckoutSummarySkeleton: React.FC<{ itemCount: number }> = ({ itemCount }) => {
+    const rows = Math.max(1, Math.min(itemCount > 0 ? itemCount : 3, 3));
+    return (
+      <div className="checkout-summary__skeleton" aria-hidden="true">
+        <ul className="checkout-summary__list">
+          {Array.from({ length: rows }).map((_, index) => (
+            <li
+              key={`checkout-summary-skeleton-${index}`}
+              className="checkout-summary__item checkout-summary__item--skeleton"
+            >
+              <div className="checkout-summary__main">
+                <Skeleton width="72%" height={14} />
+                <Skeleton width="48%" height={12} />
+                <Skeleton width="44%" height={12} />
+              </div>
+              <div className="checkout-summary__meta-group checkout-summary__meta-group--skeleton">
+                <Skeleton width={90} height={20} radius="md" />
+                <Skeleton width="100%" height={36} radius="full" />
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="checkout-summary__totals checkout-summary__totals--skeleton">
+          <div className="checkout-summary__line">
+            <Skeleton width="40%" height={12} />
+            <Skeleton width="32%" height={14} />
+          </div>
+            <div className="checkout-summary__line">
+            <Skeleton width="38%" height={12} />
+            <Skeleton width="30%" height={14} />
+          </div>
+          <div className="checkout-summary__line checkout-summary__line--total">
+            <Skeleton width="44%" height={14} />
+            <Skeleton width="36%" height={18} />
+          </div>
+        </div>
+        <div className="checkout-summary__actions checkout-summary__actions--skeleton">
+          <Skeleton width="100%" height={48} radius="full" />
+          <Skeleton width="88%" height={14} />
+          <Skeleton width="100%" height={42} radius="full" />
+          <Skeleton width="82%" height={12} />
+        </div>
+      </div>
+    );
+  };
+
   if (!isRegistered) {
     return (
       <div ref={formTopRef} className="container checkout-shell checkout-shell--guest">
@@ -1130,7 +1197,7 @@ const Checkout: React.FC = () => {
 
   return (
     <div ref={formTopRef} className="container checkout-shell">
-      <div className="checkout-shell__inner">
+        <div className="checkout-shell__inner">
         <header className="checkout-head">
           <span className="checkout-head__eyebrow">Paso final</span>
           <h1 className="checkout-head__title">Confirmá tu pedido</h1>
@@ -1149,63 +1216,67 @@ const Checkout: React.FC = () => {
                   Guardamos estos datos para tu próxima vez. ¿Querés pollo deshuesado? Pedilo en el mensaje de WhatsApp: es para todos, incluso invitados.
                 </p>
               </div>
-              <div className="checkout-form-grid">
-                <label className="field checkout-field">
-                  <span className="field-label">Nombre y apellido *</span>
-                  <input
-                    type="text"
-                    autoComplete="name"
-                    value={form.customerName}
-                    onChange={(e) => handleChange("customerName", e.target.value)}
-                    onFocus={handleFormFocus}
-                    placeholder="Tu nombre"
-                  />
-                </label>
-                <label className="field checkout-field">
-                  <span className="field-label">Dirección *</span>
-                  <input
-                    type="text"
-                    autoComplete="street-address"
-                    value={form.deliveryAddress}
-                    onChange={(e) => handleChange("deliveryAddress", e.target.value)}
-                    onFocus={handleFormFocus}
-                    placeholder="Calle, número, piso, depto."
-                  />
-                </label>
-                <label className="field checkout-field">
-                  <span className="field-label">Correo electrónico *</span>
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    value={form.email}
-                    onChange={(e) => handleChange("email", e.target.value)}
-                    onFocus={handleFormFocus}
-                    placeholder="tu@email.com"
-                  />
-                </label>
-                <label className="field checkout-field">
-                  <span className="field-label">Teléfono</span>
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    value={form.phoneNumber}
-                    onChange={(e) => handleChange("phoneNumber", e.target.value)}
-                    onFocus={handleFormFocus}
-                    placeholder="+54 9 11 1234-5678"
-                  />
-                </label>
-                <label className="field checkout-field">
-                  <span className="field-label">Método de pago *</span>
-                  <select
-                    value={form.paymentMethod}
-                    onChange={(e) => handleChange("paymentMethod", e.target.value)}
-                    onFocus={handleFormFocus}
-                  >
-                    <option value="Efectivo">Efectivo</option>
-                    <option value="Mercado Pago">Mercado Pago</option>
-                  </select>
-                </label>
-              </div>
+              {prefillLoading ? (
+                <CheckoutFormSkeleton />
+              ) : (
+                <div className="checkout-form-grid">
+                  <label className="field checkout-field">
+                    <span className="field-label">Nombre y apellido *</span>
+                    <input
+                      type="text"
+                      autoComplete="name"
+                      value={form.customerName}
+                      onChange={(e) => handleChange("customerName", e.target.value)}
+                      onFocus={handleFormFocus}
+                      placeholder="Tu nombre"
+                    />
+                  </label>
+                  <label className="field checkout-field">
+                    <span className="field-label">Dirección *</span>
+                    <input
+                      type="text"
+                      autoComplete="street-address"
+                      value={form.deliveryAddress}
+                      onChange={(e) => handleChange("deliveryAddress", e.target.value)}
+                      onFocus={handleFormFocus}
+                      placeholder="Calle, número, piso, depto."
+                    />
+                  </label>
+                  <label className="field checkout-field">
+                    <span className="field-label">Correo electrónico *</span>
+                    <input
+                      type="email"
+                      autoComplete="email"
+                      value={form.email}
+                      onChange={(e) => handleChange("email", e.target.value)}
+                      onFocus={handleFormFocus}
+                      placeholder="tu@email.com"
+                    />
+                  </label>
+                  <label className="field checkout-field">
+                    <span className="field-label">Teléfono</span>
+                    <input
+                      type="tel"
+                      autoComplete="tel"
+                      value={form.phoneNumber}
+                      onChange={(e) => handleChange("phoneNumber", e.target.value)}
+                      onFocus={handleFormFocus}
+                      placeholder="+54 9 11 1234-5678"
+                    />
+                  </label>
+                  <label className="field checkout-field">
+                    <span className="field-label">Método de pago *</span>
+                    <select
+                      value={form.paymentMethod}
+                      onChange={(e) => handleChange("paymentMethod", e.target.value)}
+                      onFocus={handleFormFocus}
+                    >
+                      <option value="Efectivo">Efectivo</option>
+                      <option value="Mercado Pago">Mercado Pago</option>
+                    </select>
+                  </label>
+                </div>
+              )}
             </section>
           </div>
           <aside className="checkout-secondary">
@@ -1214,7 +1285,9 @@ const Checkout: React.FC = () => {
                 <span className="checkout-card__eyebrow">Tu selección</span>
                 <h3 className="checkout-card__title">Resumen rápido</h3>
               </div>
-              {items.length === 0 ? (
+              {prefillLoading ? (
+                <CheckoutSummarySkeleton itemCount={items.length} />
+              ) : items.length === 0 ? (
                 <p className="checkout-empty">Todavía no agregaste productos. Volvé al menú para sumar combos.</p>
               ) : (
                 <>

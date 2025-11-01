@@ -1,21 +1,51 @@
 import { memo, useState } from "react";
-import { EXTRAS } from "../../utils/constants";
 import { useCart } from "../../hooks/useCart";
 import { money } from "../../utils/format";
+import { Skeleton } from "components/ui/Skeleton";
+import type { Extra } from "utils/constants";
 
-export const ExtrasList = memo(() => {
+interface ExtrasListProps {
+  extras: Extra[];
+  loading: boolean;
+}
+
+export const ExtrasList = memo(({ extras, loading }: ExtrasListProps) => {
   const { items, addItem, setQty } = useCart();
   const [activeExtra, setActiveExtra] = useState<string | null>(null);
 
   const handleCardClick = (extraId: string) => {
-    setActiveExtra(prev => (prev === extraId ? null : extraId));
+    setActiveExtra((prev) => (prev === extraId ? null : extraId));
   };
+
+  if (loading) {
+    return (
+      <section className="card extras-list" aria-label="Extras y toppings">
+        <h3 className="extras-list__title">Extras / Toppings</h3>
+        <div className="extras-list__items">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={`extra-skeleton-${index}`} className="extras-list__item extras-list__item--skeleton">
+              <Skeleton height={96} radius="md" />
+              <Skeleton height={18} width="70%" />
+              <Skeleton height={32} radius="lg" />
+            </div>
+          ))}
+        </div>
+      </section>
+    );
+  }
+
+  if (!extras.length) {
+    return null;
+  }
+
+  const itemsClassName =
+    extras.length > 4 ? "extras-list__items extras-list__items--scroll" : "extras-list__items";
 
   return (
     <section className="card extras-list" aria-label="Extras y toppings">
       <h3 className="extras-list__title">Extras / Toppings</h3>
-      <div className="extras-list__items">
-        {EXTRAS.map((extra) => {
+      <div className={itemsClassName}>
+        {extras.map((extra) => {
           const itemInCart = items.find((item) => item.key === extra.id);
           const count = itemInCart?.qty || 0;
           const isActive = activeExtra === extra.id;
@@ -34,13 +64,12 @@ export const ExtrasList = memo(() => {
                   <div className="extras-list__thumb" aria-hidden></div>
                 )}
               </div>
-
               <div className="extras-list__bottom">
                 {count === 0 ? (
                   <button
                     className="btn-primary extras-list__add"
                     onClick={(e) => {
-                      e.stopPropagation(); // Evita que el click se propague al article
+                      e.stopPropagation();
                       addItem(extra, 1);
                     }}
                     aria-label={`Agregar ${extra.label}`}

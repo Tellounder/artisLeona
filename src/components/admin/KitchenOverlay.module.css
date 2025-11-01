@@ -1,0 +1,245 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 10, 12, 0.35);
+  backdrop-filter: blur(2px);
+  z-index: 1200;
+  pointer-events: auto;
+}
+
+.frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: min(1020px, 92vw);
+  max-width: 1020px;
+  min-height: 320px;
+  max-height: calc(100vh - 32px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.8));
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  box-shadow: 0 24px 80px rgba(12, 8, 10, 0.35);
+  padding: 12px 14px 16px;
+}
+
+.frameHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 4px 10px;
+  cursor: grab;
+  user-select: none;
+}
+
+.frameHead:active {
+  cursor: grabbing;
+}
+
+.frameHead strong {
+  font-size: 1rem;
+  display: block;
+}
+
+.frameHead span {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.closeButton {
+  border: none;
+  background: color-mix(in srgb, var(--primary) 18%, transparent);
+  color: var(--text-strong);
+  font-size: 1rem;
+  border-radius: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.content {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+  padding: 0 4px 6px;
+  overflow: auto;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.35));
+  padding: 12px;
+  min-width: 0;
+}
+
+.columnSkeleton {
+  pointer-events: none;
+}
+
+.column header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.column header span:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.counter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+  color: color-mix(in srgb, var(--primary) 90%, var(--text-strong) 10%);
+  font-weight: 600;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--border) 60%, transparent);
+  text-align: center;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--card) 96%, rgba(255, 255, 255, 0.3));
+  font-size: 0.88rem;
+}
+
+.column ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.column li {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  background: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.35));
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cardSkeleton {
+  pointer-events: none;
+}
+
+.cardAlert {
+  border-color: color-mix(in srgb, var(--warning) 60%, transparent) !important;
+  box-shadow: 0 14px 32px rgba(234, 179, 8, 0.25);
+}
+
+.cardHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.cardCode {
+  font-weight: 700;
+  color: var(--text-strong);
+  font-size: 0.95rem;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-base);
+}
+
+.cardAddress {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.cardTotal {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.cardItems {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+}
+
+.cardItems li {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.cardItems li strong {
+  color: var(--text-strong);
+}
+
+.cardItemsMore {
+  font-style: italic;
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardActions button {
+  flex: 1 1 auto;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+}
+
+.actionPrimary {
+  background: color-mix(in srgb, var(--primary) 88%, var(--card) 12%);
+  color: var(--text-on-primary);
+}
+
+.actionNeutral {
+  background: color-mix(in srgb, var(--base-200) 80%, var(--card) 20%);
+  color: var(--text-strong);
+}
+
+.actionDanger {
+  background: color-mix(in srgb, #ef4444 85%, var(--card) 15%);
+  color: var(--text-on-primary);
+}
+
+@media (max-width: 640px) {
+  .frame {
+    width: calc(100vw - 32px);
+    max-width: none;
+    padding: 10px 12px 14px;
+  }
+}

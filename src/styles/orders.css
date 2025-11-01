@@ -855,6 +855,10 @@
   min-height: 0;
 }
 
+.discounts-content--skeleton .discount-panel__header {
+  flex-wrap: wrap;
+}
+
 .discounts-column {
   display: flex;
   flex-direction: column;
@@ -924,6 +928,15 @@
   margin: 0;
   font-size: 0.84rem;
   color: var(--text-muted);
+}
+
+.discounts-skeleton__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .discount-panel__feedback {
@@ -1071,6 +1084,28 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.profile-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.profile-skeleton__field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.profile-skeleton__stats {
+  width: 100%;
+}
+
+.profile-skeleton__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .profile-grid {

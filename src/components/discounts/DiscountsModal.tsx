@@ -1,5 +1,6 @@
 import React from "react";
 import { OverlayPortal } from "components/common/OverlayPortal";
+import { Skeleton } from "components/ui/Skeleton";
 import type { DiscountEntry, ShareCouponSummary } from "utils/orders";
 
 type DiscountHistoryItem = {
@@ -35,6 +36,104 @@ const dateFormatter = new Intl.DateTimeFormat("es-AR", {
   dateStyle: "medium",
   timeStyle: "short",
 });
+
+const PLACEHOLDER_ROWS = 3;
+
+const DiscountsSkeleton: React.FC = () => {
+  const placeholders = Array.from({ length: PLACEHOLDER_ROWS });
+  return (
+    <div className="discounts-content discounts-content--skeleton" aria-hidden="true">
+      <div className="discounts-column">
+        <section className="discount-panel discount-panel--summary">
+          <div className="discount-panel__header">
+            <Skeleton width="45%" height={18} />
+            <Skeleton width={112} height={34} radius="full" />
+          </div>
+          <dl className="discount-summary">
+            <div>
+              <Skeleton width="60%" height={12} />
+              <Skeleton width="70%" height={22} />
+            </div>
+            <div>
+              <Skeleton width="50%" height={12} />
+              <Skeleton width="60%" height={22} />
+            </div>
+          </dl>
+        </section>
+
+        <section className="discount-panel">
+          <div className="discount-panel__header">
+            <Skeleton width="60%" height={18} />
+            <Skeleton width="80%" height={14} />
+          </div>
+          <ul className="discounts-share-list discounts-skeleton__list">
+            {placeholders.map((_, index) => (
+              <li key={`share-skeleton-${index}`} className="discounts-share-item">
+                <div className="discounts-share-item__header">
+                  <Skeleton width="48%" height={16} />
+                  <Skeleton width="28%" height={14} />
+                </div>
+                <div className="discounts-share-item__meta">
+                  <Skeleton width="55%" height={12} />
+                  <Skeleton width="45%" height={12} />
+                </div>
+                <div className="discounts-share-item__actions">
+                  <Skeleton width={150} height={34} radius="full" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      <div className="discounts-column">
+        <section className="discount-panel">
+          <div className="discount-panel__header">
+            <Skeleton width="55%" height={18} />
+            <Skeleton width="75%" height={14} />
+          </div>
+          <ul className="discounts-list discounts-skeleton__list">
+            {placeholders.map((_, index) => (
+              <li key={`active-skeleton-${index}`} className="discounts-item">
+                <div className="discounts-item__header">
+                  <Skeleton width="38%" height={16} />
+                  <Skeleton width="30%" height={14} />
+                </div>
+                <div className="discounts-item__meta">
+                  <Skeleton width="50%" height={12} />
+                  <Skeleton width="40%" height={12} />
+                </div>
+                <div className="discounts-item__actions">
+                  <Skeleton width={160} height={34} radius="full" />
+                  <Skeleton width={120} height={34} radius="full" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="discount-panel">
+          <div className="discount-panel__header">
+            <Skeleton width="50%" height={18} />
+          </div>
+          <ul className="discounts-history discounts-skeleton__list">
+            {placeholders.map((_, index) => (
+              <li key={`history-skeleton-${index}`} className="discounts-history__item">
+                <div>
+                  <Skeleton width="48%" height={16} />
+                  <Skeleton width="60%" height={12} />
+                </div>
+                <div>
+                  <Skeleton width="45%" height={12} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+};
 
 export const DiscountsModal: React.FC<DiscountsModalProps> = ({
   open,
@@ -110,15 +209,7 @@ export const DiscountsModal: React.FC<DiscountsModalProps> = ({
           {error && <p className="orders-error">{error}</p>}
 
           {loading ? (
-            <div className="orders-loading" aria-busy="true">
-              <div className="loader-ring loader-ring--sm">
-                <div></div>
-                <div></div>
-                <div></div>
-                <div></div>
-              </div>
-              <span>Cargando descuentos…</span>
-            </div>
+            <DiscountsSkeleton />
           ) : (
             <div className="discounts-content">
               <div className="discounts-column">

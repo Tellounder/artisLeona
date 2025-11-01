@@ -204,8 +204,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  text-align: left;
+  align-items: center;
+  text-align: center;
   gap: clamp(16px, 4vw, 24px);
   padding: clamp(26px, 6vw, 34px);
   border: 1px solid color-mix(in srgb, var(--primary) 12%, var(--border));
@@ -228,41 +228,26 @@
   align-items:center;
 }
 
-.menu-hero--user {
-  gap: clamp(18px, 5vw, 26px);
-}
-
-.menu-hero__header,
-.menu-hero__content {
+.menu-hero__profile {
   display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  flex-direction: row;
-  flex-wrap: wrap-reverse;
-  align-content: flex-start;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
+  gap: clamp(14px, 4vw, 22px);
+  width: 100%;
 }
 
 .menu-hero__header {
-  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
 }
 
-.menu-hero__profile {
-    display: flex
-;
-    align-items: flex-start;
-    gap: clamp(14px, 4vw, 22px);
-    flex-direction: column;
-}
-
-@media (max-width: 520px) {
-
-  .menu-hero__header,
-  .menu-hero__content,
-  .menu-hero__profile {
-    align-items: center;
-    text-align: center;
-  }
+.menu-hero--user {
+  gap: clamp(18px, 5vw, 26px);
 }
 
 .menu-hero__eyebrow {
@@ -305,8 +290,9 @@
 .menu-hero__ticker {
   width: 100%;
   display: flex;
-  align-items: flex-start;
-  gap: clamp(14px, 4vw, 20px);
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(12px, 3vw, 16px);
   padding: clamp(14px, 4vw, 20px);
   border-radius: calc(var(--radius-md) - 6px);
   border: 1px solid color-mix(in srgb, var(--primary) 12%, transparent);
@@ -330,52 +316,35 @@
   font-size: 1.05rem;
   margin: 0;
   color: var(--text-strong);
+  text-align: center;
 }
 
 .menu-hero__message-body {
   font-size: 0.92rem;
   color: var(--text-muted);
   line-height: 1.45;
+  text-align: center;
 }
 
 .menu-hero__message-cta {
-  align-self: flex-start;
+  align-self: center;
 }
 
 @media (max-width: 520px) {
-
-  .menu-hero__message,
-  .menu-hero__message-cta {
-    align-items: center;
-  }
-
   .menu-hero__message-cta {
     width: 100%;
   }
 }
 
-
-
 .menu-hero__actions {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-@media (max-width: 520px) {
-  .menu-hero__actions {
-    justify-content: center;
-  }
+  justify-content: center;
 }
 
 .menu-hero__logout {
-  align-self: flex-start;
-}
-
-@media (max-width: 520px) {
-  .menu-hero__logout {
-    align-self: center;
-  }
+  align-self: center;
 }
 
 .menu-section {

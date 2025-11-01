@@ -1,5 +1,6 @@
 import React from "react";
 import { OverlayPortal } from "components/common/OverlayPortal";
+import { Skeleton } from "components/ui/Skeleton";
 
 export type ProfileFormValues = {
   email: string;
@@ -17,6 +18,38 @@ export type ProfileStats = {
   lifetimeNetSales: number;
   discountUsage: number;
   qualifiesForBonus: boolean;
+};
+
+const ProfileSkeleton: React.FC = () => {
+  const fields = Array.from({ length: 6 });
+  const statsPlaceholders = Array.from({ length: 4 });
+  return (
+    <div className="profile-skeleton" aria-hidden="true">
+      <div className="profile-grid">
+        {fields.map((_, index) => (
+          <div
+            key={`profile-field-skeleton-${index}`}
+            className={index >= 4 ? "profile-grid--full profile-skeleton__field" : "profile-skeleton__field"}
+          >
+            <Skeleton width="45%" height={12} />
+            <Skeleton width="100%" height={46} radius="md" />
+          </div>
+        ))}
+      </div>
+      <div className="profile-stats profile-skeleton__stats">
+        {statsPlaceholders.map((_, index) => (
+          <div key={`profile-stat-${index}`} className="profile-skeleton__stat">
+            <Skeleton width="60%" height={12} />
+            <Skeleton width="50%" height={20} />
+          </div>
+        ))}
+      </div>
+      <div className="profile-actions">
+        <Skeleton width={140} height={44} radius="full" />
+        <Skeleton width={180} height={44} radius="full" />
+      </div>
+    </div>
+  );
 };
 
 type ProfileModalProps = {
@@ -96,15 +129,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         {success && <p className="profile-success">{success}</p>}
 
         {loading || !form ? (
-          <div className="orders-loading" aria-busy="true">
-            <div className="loader-ring loader-ring--sm">
-              <div></div>
-              <div></div>
-              <div></div>
-              <div></div>
-            </div>
-            <span>Cargando perfil…</span>
-          </div>
+          <ProfileSkeleton />
         ) : (
           <form className="profile-form" onSubmit={handleSubmit}>
             <div className="profile-grid">

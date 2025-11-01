@@ -238,6 +238,30 @@
   justify-content: flex-end;
 }
 
+.skeletonStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeletonMeta {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+}
+
+.skeletonActions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.skeletonTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .footer {
   display: flex;
   justify-content: flex-end;

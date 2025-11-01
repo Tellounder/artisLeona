@@ -1,5 +1,6 @@
 import React from "react";
 import { OverlayPortal } from "components/common/OverlayPortal";
+import { Skeleton } from "components/ui/Skeleton";
 import type { ApiOrder, ApiOrderMessage, OrderStatus } from "utils/api";
 import { canReorder, formatOrderCode } from "utils/orders";
 import styles from "./OrdersModal.module.css";
@@ -266,15 +267,7 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
             {error && <p className={styles.error}>{error}</p>}
 
             {loading ? (
-              <div className={styles.loading} aria-busy="true">
-                <div className="loader-ring loader-ring--sm">
-                  <div></div>
-                  <div></div>
-                  <div></div>
-                  <div></div>
-                </div>
-                <span>Cargando pedidos...</span>
-              </div>
+              <OrdersSkeleton showAdmin={isAdmin && activeView === "admin"} showActive={Boolean(activeOrder)} />
             ) : (
               <div className={cx(styles.layout, activeContent && styles.layoutWithActive)}>
                 {activeContent && <aside className={styles.aside}>{activeContent}</aside>}
@@ -294,6 +287,117 @@ export const OrdersModal: React.FC<OrdersModalProps> = ({
         </div>
       </div>
     </OverlayPortal>
+  );
+};
+
+type OrdersSkeletonProps = {
+  showAdmin: boolean;
+  showActive: boolean;
+};
+
+const ORDERS_SKELETON_ROWS = 3;
+
+const OrdersSkeleton: React.FC<OrdersSkeletonProps> = ({ showAdmin, showActive }) => {
+  const rows = Array.from({ length: ORDERS_SKELETON_ROWS });
+  return (
+    <div className={cx(styles.layout, showActive && styles.layoutWithActive)} aria-hidden="true">
+      <div className={styles.main}>
+        <section className={styles.section}>
+          <div className={styles.sectionHeader}>
+            <Skeleton width="36%" height={18} />
+            <Skeleton width={112} height={34} radius="full" />
+          </div>
+          <ul className={styles.list}>
+            {rows.map((_, index) => (
+              <li key={`orders-skeleton-${index}`} className={styles.item}>
+                <article className={styles.card}>
+                  <div className={styles.itemHeader}>
+                    <Skeleton width="42%" height={16} />
+                    <Skeleton width={92} height={22} radius="full" />
+                  </div>
+                  <div className={styles.skeletonStack}>
+                    <Skeleton width="65%" height={14} />
+                    <Skeleton width="45%" height={14} />
+                  </div>
+                  <div className={styles.skeletonMeta}>
+                    <Skeleton height={12} />
+                    <Skeleton height={12} />
+                    <Skeleton height={12} />
+                  </div>
+                  <div className={styles.userActions}>
+                    <Skeleton width={150} height={38} radius="full" />
+                  </div>
+                </article>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {showAdmin && (
+          <section className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <Skeleton width="38%" height={18} />
+              <Skeleton width={112} height={34} radius="full" />
+            </div>
+            <ul className={styles.list}>
+              {rows.map((_, index) => (
+                <li key={`admin-skeleton-${index}`} className={styles.item}>
+                  <article className={styles.card}>
+                    <div className={styles.itemHeader}>
+                      <Skeleton width="48%" height={16} />
+                      <Skeleton width={92} height={22} radius="full" />
+                    </div>
+                    <div className={styles.skeletonStack}>
+                      <Skeleton width="70%" height={14} />
+                      <Skeleton width="40%" height={14} />
+                    </div>
+                    <div className={styles.skeletonMeta}>
+                      <Skeleton height={12} />
+                      <Skeleton height={12} />
+                      <Skeleton height={12} />
+                      <Skeleton height={12} />
+                    </div>
+                    <div className={styles.adminActions}>
+                      <Skeleton width={130} height={36} radius="full" />
+                      <Skeleton width={150} height={36} radius="full" />
+                      <Skeleton width={150} height={36} radius="full" />
+                    </div>
+                  </article>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      {showActive && (
+        <aside className={styles.aside}>
+          <article className={cx(styles.card, styles.activeCard)} aria-hidden="true">
+            <div className={styles.itemHeader}>
+              <Skeleton width="55%" height={18} />
+              <Skeleton width={96} height={24} radius="full" />
+            </div>
+            <div className={styles.skeletonStack}>
+              <Skeleton width="70%" height={14} />
+              <Skeleton width="50%" height={14} />
+            </div>
+            <div className={styles.skeletonTimeline}>
+              {Array.from({ length: 4 }).map((_, index) => (
+                <Skeleton key={`timeline-${index}`} width="100%" height={16} radius="sm" />
+              ))}
+            </div>
+            <div className={styles.skeletonStack}>
+              <Skeleton width="100%" height={48} radius="md" />
+              <Skeleton width="100%" height={48} radius="md" />
+            </div>
+            <div className={styles.skeletonActions}>
+              <Skeleton width={140} height={38} radius="full" />
+              <Skeleton width={140} height={38} radius="full" />
+            </div>
+          </article>
+        </aside>
+      )}
+    </div>
   );
 };
 

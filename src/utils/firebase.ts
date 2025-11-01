@@ -80,9 +80,15 @@ const getProvider = async () => {
   return providerCache;
 };
 
+let forcedRedirect = false;
+
 const shouldUseRedirect = () => {
   if (typeof window === "undefined") {
     return false;
+  }
+
+  if (forcedRedirect) {
+    return true;
   }
 
   const { protocol, hostname } = window.location;
@@ -147,6 +153,7 @@ export const loginWithGoogle = async () => {
       code === authModule.AuthErrorCodes.POPUP_BLOCKED ||
       code === authModule.AuthErrorCodes.POPUP_CLOSED_BY_USER
     ) {
+      forcedRedirect = true;
       await authModule.signInWithRedirect(auth, provider);
       return;
     }

@@ -1,15 +1,7 @@
-import { NavLink, Outlet, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Outlet, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "hooks/useAuth";
 import { useEffect, useMemo, useState } from "react";
 import { ADMIN_EMAIL } from "config/admin";
-
-const navItems = [
-  { path: "/admin", label: "Panel" },
-  { path: "/admin/pedidos", label: "Pedidos" },
-  { path: "/admin/clientes", label: "Clientes" },
-  { path: "/admin/descuentos", label: "Descuentos" },
-  { path: "/admin/operaciones", label: "Operaciones" },
-];
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
@@ -49,34 +41,9 @@ export function AdminLayout() {
 
   return (
     <div className="admin-shell">
-      <aside className="admin-shell__sidebar">
-        <div className="admin-shell__brand">
-          <span className="admin-shell__logo" aria-hidden>
-            🍗
-          </span>
-          <div>
-            <p>Pollos Tello’s</p>
-            <small>Control y gestión</small>
-          </div>
-        </div>
-        <nav className="admin-shell__nav">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.path}
-              to={item.path}
-              end={item.path === "/admin"}
-              className={({ isActive }) =>
-                `admin-shell__nav-link${isActive ? " is-active" : ""}`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-      </aside>
       <div className="admin-shell__content">
         <header className="admin-shell__topbar">
-          <div>
+          <div className="admin-shell__topbar-info">
             <p className="admin-shell__topbar-label">Modo administrador</p>
             <h2 className="admin-shell__topbar-title">{sectionTitle}</h2>
           </div>

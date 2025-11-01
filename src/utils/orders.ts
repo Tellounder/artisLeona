@@ -155,16 +155,19 @@ export const buildProfileValues = (detail: ApiUserDetail): ProfileFormValues => 
 };
 
 export const findProductById = (productId: string): (Combo | Extra) | undefined => {
-  const numericId = Number(productId);
-
-  if (!Number.isNaN(numericId)) {
-    const combo = COMBOS.find((item) => item.id === numericId) ?? INDIVIDUALES.find((item) => item.id === numericId);
-    if (combo) {
-      return combo;
-    }
+  const lookup = productId?.toString();
+  if (!lookup) {
+    return undefined;
   }
 
-  return EXTRAS.find((extra) => String(extra.id) === productId);
+  const comboMatch =
+    COMBOS.find((item) => item.id === lookup || item.slug === lookup) ??
+    INDIVIDUALES.find((item) => item.id === lookup || item.slug === lookup);
+  if (comboMatch) {
+    return comboMatch;
+  }
+
+  return EXTRAS.find((extra) => extra.id === lookup || extra.slug === lookup);
 };
 
 type OrderItemReference = {

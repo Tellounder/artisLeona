@@ -39,6 +39,15 @@
   --radius-xl: 20px;
   --radius-md: 14px;
   --radius-sm: 10px;
+  --radius-lg: 18px;
+
+  --space-xxs: 4px;
+  --space-xs: 6px;
+  --space-sm: 10px;
+  --space-md: 14px;
+  --space-lg: 20px;
+  --space-xl: 28px;
+  --space-2xl: 40px;
 
   /* Modal sizes */
   --modal-size-s: min(420px, 92vw);
@@ -46,6 +55,7 @@
   --modal-size-l: min(920px, 92vw);
 
   --shadow-soft: 0 12px 28px rgba(200, 16, 46, 0.06);
+  --shadow-sm: 0 10px 22px rgba(200, 16, 46, 0.08);
   --shadow-lg: 0 24px 60px rgba(200, 16, 46, 0.12);
   --focus-ring: 0 0 0 3px rgba(246, 195, 67, 0.55);
   --btn-primary-bg: var(--primary);
@@ -65,8 +75,10 @@
   --admin-bg: linear-gradient(180deg, rgba(255, 247, 240, 0.92) 0%, rgba(255, 252, 246, 0.96) 100%);
   --admin-sidebar: color-mix(in srgb, var(--surface) 88%, rgba(200, 16, 46, 0.04));
   --admin-surface: color-mix(in srgb, var(--card) 88%, rgba(255, 255, 255, 0.28));
+  --admin-surface-panel: color-mix(in srgb, var(--card) 92%, rgba(255, 255, 255, 0.18));
   --admin-border: rgba(200, 16, 46, 0.12);
   --admin-text-muted: color-mix(in srgb, var(--text-base) 60%, rgba(120, 95, 80, 0.42));
+  --admin-text-soft: color-mix(in srgb, var(--text-base) 72%, rgba(120, 95, 80, 0.38));
   --status-draft: #a855f7;
   --status-pending: #f97316;
   --status-preparing: #3b82f6;
@@ -75,6 +87,10 @@
   --status-cancelled: #ef4444;
   --chip-shadow: 0 14px 30px rgba(200, 16, 46, 0.08);
   --card-blur: blur(18px);
+  --skeleton-base: color-mix(in srgb, var(--card) 92%, rgba(255, 255, 255, 0.65));
+  --skeleton-highlight: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.85));
+  --admin-font-title: 0.7rem;
+  --admin-font-body: 0.6rem;
 }
 
 :root[data-theme="dark"],
@@ -109,8 +125,10 @@
   --admin-bg: linear-gradient(180deg, rgba(26, 12, 12, 0.92) 0%, rgba(18, 18, 18, 0.94) 100%);
   --admin-sidebar: color-mix(in srgb, #1f1f1f 92%, rgba(255, 255, 255, 0.05));
   --admin-surface: color-mix(in srgb, #242424 88%, rgba(255, 255, 255, 0.06));
+  --admin-surface-panel: color-mix(in srgb, #282424 92%, rgba(255, 255, 255, 0.08));
   --admin-border: rgba(255, 255, 255, 0.1);
   --admin-text-muted: color-mix(in srgb, var(--text-base) 60%, rgba(255, 255, 255, 0.35));
+  --admin-text-soft: color-mix(in srgb, var(--text-base) 70%, rgba(255, 255, 255, 0.28));
   --status-draft: #c084fc;
   --status-pending: #fb923c;
   --status-preparing: #60a5fa;
@@ -118,4 +136,8 @@
   --status-fulfilled: #94a3b8;
   --status-cancelled: #f87171;
   --chip-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --skeleton-base: color-mix(in srgb, #1f1f1f 85%, rgba(255, 255, 255, 0.08));
+  --skeleton-highlight: color-mix(in srgb, #2a2a2a 92%, rgba(255, 255, 255, 0.16));
+  --admin-font-title: 0.7rem;
+  --admin-font-body: 0.6rem;
 }

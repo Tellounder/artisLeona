@@ -19,6 +19,7 @@ import { AdminOrders } from "./pages/admin/AdminOrders";
 import { AdminCustomers } from "./pages/admin/AdminCustomers";
 import { AdminDiscounts } from "./pages/admin/AdminDiscounts";
 import { AdminOperations } from "./pages/admin/AdminOperations";
+import { AdminPublish } from "./pages/admin/AdminPublish";
 
 function App() {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ function App() {
         <Route index element={<AdminPanel />} />
         <Route path="panel" element={<AdminPanel />} />
         <Route path="pedidos" element={<AdminOrders />} />
+        <Route path="publicar" element={<AdminPublish />} />
         <Route path="clientes" element={<AdminCustomers />} />
         <Route path="descuentos" element={<AdminDiscounts />} />
         <Route path="operaciones" element={<AdminOperations />} />

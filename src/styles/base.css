@@ -165,22 +165,85 @@ a:hover {
   color: var(--primary-dark);
 }
 
+/* Skeletons */
+
+.skeleton {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: var(--skeleton-base);
+  border-radius: var(--radius-sm);
+  opacity: 0.85;
+}
+
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent 0%, var(--skeleton-highlight) 50%, transparent 100%);
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+.skeleton--static::after {
+  animation: none;
+  opacity: 0;
+}
+
+.skeleton--radius-sm {
+  border-radius: var(--radius-sm);
+}
+
+.skeleton--radius-md {
+  border-radius: var(--radius-md);
+}
+
+.skeleton--radius-lg {
+  border-radius: var(--radius-lg);
+}
+
+.skeleton--radius-full {
+  border-radius: 999px;
+}
+
+.skeleton-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-text__line {
+  width: 100%;
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  60% {
+    transform: translateX(110%);
+  }
+  100% {
+    transform: translateX(110%);
+  }
+}
+
 button,
 .btn-primary,
 .btn-secondary,
 .btn-soft,
 .btn-ghost {
-  font-family: var(--font-sans);
-  font-weight: 600;
-  font-size: 0.95rem;
-  min-height: 48px;
-  min-width: 44px;
+ font-family: var(--font-sans);
+  font-weight: 614;
+  font-size: -0.9rem;
+  min-height: 33px;
+  min-width: 61px;
   padding: 0.75rem 1.2rem;
   border-radius: var(--btn-radius);
   border: none;
   cursor: pointer;
   transition: all 0.2s ease, transform 0.15s ease;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
 }
@@ -594,6 +657,21 @@ button svg {
   gap: clamp(12px, 3vw, 18px);
 }
 
+.extras-list__items--scroll {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(160px, 1fr);
+  overflow-x: auto;
+  gap: var(--space-sm, 12px);
+  padding-bottom: 6px;
+  scroll-snap-type: x mandatory;
+}
+
+.extras-list__items--scroll > .extras-list__item {
+  min-width: 160px;
+  scroll-snap-align: start;
+}
+
 .extras-list__item {
   position: relative;
   display: grid;
@@ -608,6 +686,10 @@ button svg {
 .extras-list__item.is-active {
   border-color: color-mix(in srgb, var(--primary) 45%, transparent);
   box-shadow: 0 16px 32px rgba(23, 11, 8, 0.12);
+}
+
+.extras-list__item--skeleton {
+  pointer-events: none;
 }
 
 .extras-list__media {

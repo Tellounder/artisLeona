@@ -124,7 +124,16 @@ export const ComboCard: React.FC<Props> = ({
       <header className="combo-card__header">
         <h3 className="combo-card__title">{combo.name}</h3>
         <div className="combo-card__badges">
-          
+          {combo.badgeLabel && (
+            <span className="combo-card__badge">
+              <span>{combo.badgeLabel}</span>
+            </span>
+          )}
+          {combo.highlight && (
+            <span className="combo-card__badge combo-card__badge--promo">
+              <span>Destacado</span>
+            </span>
+          )}
           {isLocked && (
             <span className="combo-card__badge">
               <span>Exclusivo</span>

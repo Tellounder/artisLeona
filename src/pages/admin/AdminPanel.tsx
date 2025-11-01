@@ -15,8 +15,11 @@ import {
 import { formatCurrency, formatOrderCode } from "utils/orders";
 import { CancelOrderModal } from "components/orders/CancelOrderModal";
 import ordersStyles from "./AdminOrders.module.css";
+import { Skeleton } from "components/ui/Skeleton";
+import { KitchenOverlay } from "components/admin/KitchenOverlay";
+import { AdminPublishSection } from "components/admin/AdminPublishSection";
 
-type AdminSectionId = "orders" | "clients" | "discounts" | "codes" | "operations";
+type AdminSectionId = "orders" | "publish" | "clients" | "discounts" | "codes" | "operations";
 
 type AdminPanelProps = {
   initialSection?: AdminSectionId;
@@ -54,6 +57,12 @@ const SECTION_CONFIG: Array<{ id: AdminSectionId; label: string; description: st
     label: "Pedidos",
     description: "Monitoreá el pipeline en tiempo real y accioná en un click.",
     emoji: "📦",
+  },
+  {
+    id: "publish",
+    label: "Publicar",
+    description: "Cargá combos, individuales y extras del menú digital.",
+    emoji: "📝",
   },
   {
     id: "clients",
@@ -157,28 +166,6 @@ const ORDER_TABS: Array<{
   },
 ];
 
-const KITCHEN_COLUMNS: Array<{
-  status: Extract<OrderStatus, "PENDING" | "PREPARING" | "CONFIRMED">;
-  label: string;
-  helper: string;
-}> = [
-  {
-    status: "PENDING",
-    label: "Tomar pedido",
-    helper: "Aceptá y empezá la preparación.",
-  },
-  {
-    status: "PREPARING",
-    label: "En cocina",
-    helper: "Dejá listo el empaquetado.",
-  },
-  {
-    status: "CONFIRMED",
-    label: "Listo para entregar",
-    helper: "Avisá al repartidor o cliente.",
-  },
-];
-
 type StatusFilterId = "all" | "active" | "pending" | "preparing" | "confirmed" | "fulfilled" | "cancelled";
 
 const STATUS_FILTERS: Array<{ id: StatusFilterId; label: string; statuses?: OrderStatus[] }> = [
@@ -266,12 +253,6 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     danger: ordersStyles.actionDanger,
     ghost: "",
   };
-  const kitchenActionClassMap: Record<string, string> = {
-    primary: ordersStyles.kitchenActionPrimary,
-    neutral: ordersStyles.kitchenActionNeutral,
-    danger: ordersStyles.kitchenActionDanger,
-  };
-
   const [activeSection, setActiveSection] = useState<AdminSectionId>(initialSection);
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -338,7 +319,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     backlog: true,
   });
   const [ordersTab, setOrdersTab] = useState<OrderTabId>("pipeline");
-  const [ordersView, setOrdersView] = useState<"default" | "kitchen">("default");
+  const [kitchenOpen, setKitchenOpen] = useState(false);
   const [listVisibleLimit, setListVisibleLimit] = useState<number>(
     ORDER_TABS.find((tab) => tab.id === "fulfilled")?.defaultLimit ?? 40
   );
@@ -724,9 +705,54 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     return buckets;
   }, [filteredOrders]);
 
+  const kitchenOrders = useMemo(() => {
+    const buckets = {
+      pending: [] as ApiOrder[],
+      preparing: [] as ApiOrder[],
+      confirmed: [] as ApiOrder[],
+    };
+    orders.forEach((order) => {
+      if (order.status === "PENDING") {
+        buckets.pending.push(order);
+      } else if (order.status === "PREPARING") {
+        buckets.preparing.push(order);
+      } else if (order.status === "CONFIRMED") {
+        buckets.confirmed.push(order);
+      }
+    });
+    const sortByPlacedAtAsc = (a: ApiOrder, b: ApiOrder) => {
+      const aDate = new Date(a.placedAt ?? a.createdAt ?? Date.now()).getTime();
+      const bDate = new Date(b.placedAt ?? b.createdAt ?? Date.now()).getTime();
+      return aDate - bDate;
+    };
+    buckets.pending.sort(sortByPlacedAtAsc);
+    buckets.preparing.sort(sortByPlacedAtAsc);
+    buckets.confirmed.sort(sortByPlacedAtAsc);
+    return buckets;
+  }, [orders]);
+
   const selectedOrder = useMemo(
     () => (selectedOrderId ? filteredOrders.find((order) => order.id === selectedOrderId) ?? null : null),
     [filteredOrders, selectedOrderId]
+  );
+
+  const isOrderSlaBreached = useCallback(
+    (order: ApiOrder) => {
+      if (order.status !== "PENDING") {
+        return false;
+      }
+      const reference = order.placedAt ?? order.createdAt;
+      if (!reference) {
+        return false;
+      }
+      const placedAtMs = new Date(reference).getTime();
+      if (!Number.isFinite(placedAtMs)) {
+        return false;
+      }
+      const diffMinutes = (nowTimestamp - placedAtMs) / 60000;
+      return diffMinutes >= SLA_PENDING_MINUTES;
+    },
+    [nowTimestamp]
   );
 
   useEffect(() => {
@@ -738,6 +764,25 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       setSelectedOrderId(filteredOrders[0].id);
     }
   }, [filteredOrders, selectedOrderId]);
+
+  useEffect(() => {
+    if (!sidebarOpen) {
+      document.body.classList.remove("admin-body-lock");
+      document.body.style.removeProperty("overflow");
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.classList.add("admin-body-lock");
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.classList.remove("admin-body-lock");
+      if (previousOverflow) {
+        document.body.style.overflow = previousOverflow;
+      } else {
+        document.body.style.removeProperty("overflow");
+      }
+    };
+  }, [sidebarOpen]);
 
   const filteredCustomers = useMemo(() => {
     if (!customerSearch.trim()) return customers;
@@ -866,12 +911,6 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       setListVisibleLimit(40);
     }
   }, [ordersTab]);
-
-  useEffect(() => {
-    if (ordersView === "kitchen" && ordersTab !== "pipeline") {
-      setOrdersTab("pipeline");
-    }
-  }, [ordersView, ordersTab]);
 
   if (!user) {
     return null;
@@ -1003,6 +1042,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         });
     const visibleTabOrders = isPipelineView ? [] : sortedTabOrders.slice(0, listVisibleLimit);
     const tabHasMore = !isPipelineView && sortedTabOrders.length > listVisibleLimit;
+    const showSkeleton = ordersLoading && orders.length === 0 && !ordersError;
 
     const detailContent = selectedOrder ? (
       <>
@@ -1208,24 +1248,9 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
             <p>Visualizá el flujo completo: pendientes, preparación, listos y completados.</p>
           </div>
           <div className="admin-section__actions">
-            <div className={ordersStyles.viewToggle} role="group" aria-label="Modo de visualización">
-              <button
-                type="button"
-                className={cn(ordersStyles.viewToggleButton, ordersView === "default" && ordersStyles.viewToggleButtonActive)}
-                onClick={() => setOrdersView("default")}
-                aria-pressed={ordersView === "default"}
-              >
-                Estándar
-              </button>
-              <button
-                type="button"
-                className={cn(ordersStyles.viewToggleButton, ordersView === "kitchen" && ordersStyles.viewToggleButtonActive)}
-                onClick={() => setOrdersView("kitchen")}
-                aria-pressed={ordersView === "kitchen"}
-              >
-                Modo cocina
-              </button>
-            </div>
+            <button type="button" className="btn-secondary" onClick={() => setKitchenOpen(true)}>
+              Abrir modo cocina
+            </button>
             <button type="button" className="btn-ghost btn-pill" onClick={loadOrders} disabled={ordersLoading}>
               {ordersLoading ? "Actualizando…" : "Actualizar"}
             </button>
@@ -1310,128 +1335,55 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           </div>
         </div>
 
-        {ordersView === "default" && (
-          <nav className={ordersStyles.tabBar} role="tablist" aria-label="Filtrar pedidos por estado">
-            {ORDER_TABS.map((tab) => {
-              const isActive = ordersTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={cn(ordersStyles.tabButton, isActive && ordersStyles.tabButtonActive)}
-                  onClick={() => setOrdersTab(tab.id)}
-                >
-                  <span>{tab.label}</span>
-                  <small>{tab.helper}</small>
-                </button>
-              );
-            })}
-          </nav>
-        )}
+        <nav className={ordersStyles.tabBar} role="tablist" aria-label="Filtrar pedidos por estado">
+          {ORDER_TABS.map((tab) => {
+            const isActive = ordersTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                className={cn(ordersStyles.tabButton, isActive && ordersStyles.tabButtonActive)}
+                onClick={() => setOrdersTab(tab.id)}
+              >
+                <span>{tab.label}</span>
+                <small>{tab.helper}</small>
+              </button>
+            );
+          })}
+        </nav>
 
         <div className={ordersStyles.stats}>
-          {stats.map((stat) => (
-            <article key={stat.label} className={ordersStyles.statCard}>
-              <span>{stat.label}</span>
-              <strong>{stat.value}</strong>
-              <small>{stat.helper}</small>
-            </article>
-          ))}
+          {showSkeleton
+            ? Array.from({ length: stats.length || 4 }).map((_, index) => (
+                <article
+                  key={`stat-skeleton-${index}`}
+                  className={cn(ordersStyles.statCard, ordersStyles.statCardSkeleton)}
+                  aria-hidden="true"
+                >
+                  <Skeleton width="40%" height={12} />
+                  <Skeleton width="55%" height={24} />
+                  <Skeleton width="50%" height={12} />
+                </article>
+              ))
+            : stats.map((stat) => (
+                <article key={stat.label} className={ordersStyles.statCard}>
+                  <span>{stat.label}</span>
+                  <strong>{stat.value}</strong>
+                  <small>{stat.helper}</small>
+                </article>
+              ))}
         </div>
 
         <div className={ordersStyles.workspace}>
-          {ordersView === "kitchen" ? (
-            <div className={ordersStyles.kitchenWorkspace}>
-              {KITCHEN_COLUMNS.map((column) => {
-                const columnOrders = ordersByStatus[column.status];
-                return (
-                  <section key={column.status} className={ordersStyles.kitchenColumn}>
-                    <header>
-                      <div>
-                        <span>{column.label}</span>
-                        <small>{column.helper}</small>
-                      </div>
-                      <span className={ordersStyles.kitchenCount}>{columnOrders.length}</span>
-                    </header>
-                    {columnOrders.length === 0 ? (
-                      <p className={ordersStyles.kitchenEmpty}>Sin pedidos en esta etapa.</p>
-                    ) : (
-                      <ul className={ordersStyles.kitchenCards}>
-                        {columnOrders.map((order) => {
-                          const customerName = order.metadata?.customer?.name ?? "Sin identificar";
-                          const address = order.metadata?.delivery?.addressLine ?? "Retira en local";
-                          const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
-                          const placedAt = order.preparingAt ?? order.placedAt ?? order.createdAt;
-                          const cardActions = renderOrderActions(order);
-                          const slaExceeded =
-                            order.status === "PENDING" &&
-                            order.placedAt &&
-                            (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
-                          const itemsPreview = order.normalizedItems.slice(0, 3);
-                          return (
-                            <li
-                              key={order.id}
-                              className={cn(
-                                ordersStyles.kitchenCard,
-                                slaExceeded && ordersStyles.kitchenCardAlert
-                              )}
-                            >
-                              <div className={ordersStyles.kitchenCardHead}>
-                                <span className={ordersStyles.kitchenCode}>PT {formatOrderCode(order.number)}</span>
-                                <span className={cn(ordersStyles.cardStatus, pipelineStatusClass[order.status] ?? ordersStyles.cardStatusPending)}>
-                                  {statusLabels[order.status]}
-                                </span>
-                              </div>
-                              <div className={ordersStyles.kitchenCardBody}>
-                                <p className={ordersStyles.kitchenCustomer}>{customerName}</p>
-                                <p className={ordersStyles.kitchenMeta}>
-                                  <span>{shortTimeFormatter.format(new Date(placedAt))}</span>
-                                  <span>{total}</span>
-                                </p>
-                                <p className={ordersStyles.kitchenAddress}>{address}</p>
-                                <ul className={ordersStyles.kitchenItems}>
-                                  {itemsPreview.map((item) => (
-                                    <li key={`${order.id}-${item.label}`}>
-                                      <span>{item.label}</span>
-                                      <strong>x{item.quantity}</strong>
-                                    </li>
-                                  ))}
-                                  {order.normalizedItems.length > itemsPreview.length && (
-                                    <li className={ordersStyles.kitchenItemsMore}>
-                                      +{order.normalizedItems.length - itemsPreview.length} ítem(s)
-                                    </li>
-                                  )}
-                                </ul>
-                              </div>
-                              {cardActions.length > 0 && (
-                                <div className={ordersStyles.kitchenActions}>
-                                  {cardActions.map((action) => (
-                                    <button
-                                      key={action.key}
-                                      type="button"
-                                      className={cn(
-                                        ordersStyles.kitchenAction,
-                                        kitchenActionClassMap[action.intent] ?? ordersStyles.kitchenActionNeutral
-                                      )}
-                                      onClick={() => action.handler()}
-                                      disabled={actionLoadingId === order.id || ordersLoading}
-                                    >
-                                      {action.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              )}
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
+          {showSkeleton ? (
+            <OrdersWorkspaceSkeleton
+              pipeline={isPipelineView}
+              columnCount={pipelineColumns.length || 3}
+              listCount={sortedTabOrders.length || listVisibleLimit || 4}
+              includeDetail={Boolean(selectedOrder)}
+            />
           ) : (
             <>
               <div className={ordersStyles.pipeline}>
@@ -1458,10 +1410,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                               const total = formatCurrency(order.totalNet ?? order.totalGross ?? 0);
                               const isSelected = selectedOrderId === order.id;
                               const cardActions = renderOrderActions(order);
-                              const slaExceeded =
-                                order.status === "PENDING" &&
-                                order.placedAt &&
-                                (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                              const slaExceeded = isOrderSlaBreached(order);
                               return (
                                 <article
                                   key={order.id}
@@ -1533,10 +1482,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                           const placedAt = order.fulfilledAt ?? order.confirmedAt ?? order.preparingAt ?? order.placedAt ?? order.createdAt;
                           const isSelected = selectedOrderId === order.id;
                           const cardActions = renderOrderActions(order);
-                          const slaExceeded =
-                            order.status === "PENDING" &&
-                            order.placedAt &&
-                            (Date.now() - new Date(order.placedAt).getTime()) / 60000 >= SLA_PENDING_MINUTES;
+                          const slaExceeded = isOrderSlaBreached(order);
                           return (
                             <li key={order.id} className={cn(ordersStyles.listRow, isSelected && ordersStyles.listRowActive)}>
                               <button
@@ -1604,7 +1550,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           )}
         </div>
 
-        {isPipelineView && ordersByStatus.CANCELLED.length > 0 && (
+        {!showSkeleton && isPipelineView && ordersByStatus.CANCELLED.length > 0 && (
           <footer className={ordersStyles.cancelled}>
             <h3>Cancelados recientes</h3>
             <div className={ordersStyles.cancelledList}>
@@ -1660,9 +1606,20 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       <div className="clients-workspace">
         <aside className="clients-list" aria-label="Listado de clientes">
           {customersLoading && customers.length === 0 ? (
-            <p className="clients-placeholder" aria-busy="true">
-              Cargando clientes…
-            </p>
+            <ul className="clients-skeleton__list" aria-hidden="true">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <li key={`client-skeleton-${index}`}>
+                  <div className="client-card clients-skeleton__card">
+                    <div className="client-card__head">
+                      <Skeleton width="60%" height={14} />
+                      <Skeleton width="30%" height={12} />
+                    </div>
+                    <Skeleton width="78%" height={12} />
+                    <Skeleton width="48%" height={12} />
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : filteredCustomers.length === 0 ? (
             <p className="clients-placeholder">No encontramos clientes con ese criterio.</p>
           ) : (
@@ -1690,7 +1647,35 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           )}
         </aside>
         <article className="clients-detail" aria-live="polite">
-          {selectedCustomer ? (
+          {customerDetailLoading && !customerDetail ? (
+            <div className="clients-detail__card clients-skeleton__detail" aria-hidden="true">
+              <header>
+                <div>
+                  <Skeleton width="32%" height={12} />
+                  <Skeleton width="68%" height={18} />
+                  <Skeleton width="46%" height={12} />
+                </div>
+                <div className="clients-detail__status">
+                  <Skeleton width={96} height={18} radius="full" />
+                </div>
+              </header>
+              <div className="clients-skeleton__detail-body">
+                {Array.from({ length: 3 }).map((_, sectionIndex) => (
+                  <section key={`client-detail-skeleton-${sectionIndex}`} className="clients-detail__section">
+                    <div className="fold__head clients-skeleton__fold-head">
+                      <Skeleton width="48%" height={14} />
+                      <Skeleton width={20} height={12} />
+                    </div>
+                    <div className="fold__body clients-skeleton__fold-body">
+                      {Array.from({ length: sectionIndex === 1 ? 2 : 3 }).map((__, lineIndex) => (
+                        <Skeleton key={lineIndex} width="70%" height={12} />
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            </div>
+          ) : selectedCustomer ? (
             <div className="clients-detail__card">
               <header>
                 <div>
@@ -1839,7 +1824,54 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     </section>
   );
 
-  const renderDiscountsSection = () => (
+  const renderDiscountsSection = () => {
+    const showDiscountSkeleton = discountsLoading && discountCodes.length === 0;
+
+    const DiscountsMetricsSkeleton = () => (
+      <div className="discounts-metrics" aria-hidden="true">
+        {Array.from({ length: 3 }).map((_, index) => (
+          <article key={`discount-metric-${index}`}>
+            <Skeleton width="60%" height={12} />
+            <Skeleton width="40%" height={24} />
+          </article>
+        ))}
+      </div>
+    );
+
+    const DiscountsBucketsSkeleton = () => (
+      <div className="discounts-buckets" aria-hidden="true">
+        {Array.from({ length: 3 }).map((_, bucketIndex) => (
+          <div key={`discount-bucket-${bucketIndex}`} className="fold discounts-skeleton__fold">
+            <div className="fold__head discounts-skeleton__fold-head">
+              <Skeleton width="55%" height={14} />
+              <Skeleton width={18} height={12} />
+            </div>
+            <div className="fold__body discounts-skeleton__body">
+              <div className="discounts-bucket__grid">
+                {Array.from({ length: 3 }).map((__, cardIndex) => (
+                  <article key={cardIndex} className="discount-card discounts-skeleton__card">
+                    <header>
+                      <Skeleton width="48%" height={12} />
+                      <Skeleton width="26%" height={12} />
+                    </header>
+                    <div className="discount-card__body">
+                      <Skeleton width="40%" height={20} />
+                      <Skeleton width="70%" height={12} />
+                    </div>
+                    <footer>
+                      <Skeleton width="30%" height={12} />
+                      <Skeleton width={110} height={30} radius="full" />
+                    </footer>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+
+    return (
     <section className="admin-section admin-section--discounts" aria-label="Campañas de descuento">
       <header className="admin-section__head">
         <div>
@@ -1858,20 +1890,27 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         </div>
       </header>
       {discountsError && <p className="admin-notice admin-notice--error">{discountsError}</p>}
-      <div className="discounts-metrics">
-        <article>
-          <span>Campañas totales</span>
-          <strong>{discountMetrics.count}</strong>
-        </article>
-        <article>
-          <span>Redenciones</span>
-          <strong>{discountMetrics.totalRedemptions}</strong>
-        </article>
-        <article>
-          <span>Monto aplicado</span>
-          <strong>{formatCurrency(discountMetrics.totalValueRedeemed)}</strong>
-        </article>
-      </div>
+      {showDiscountSkeleton ? (
+        <DiscountsMetricsSkeleton />
+      ) : (
+        <div className="discounts-metrics">
+          <article>
+            <span>Campañas totales</span>
+            <strong>{discountMetrics.count}</strong>
+          </article>
+          <article>
+            <span>Redenciones</span>
+            <strong>{discountMetrics.totalRedemptions}</strong>
+          </article>
+          <article>
+            <span>Monto aplicado</span>
+            <strong>{formatCurrency(discountMetrics.totalValueRedeemed)}</strong>
+          </article>
+        </div>
+      )}
+      {showDiscountSkeleton ? (
+        <DiscountsBucketsSkeleton />
+      ) : (
       <div className="discounts-buckets">
         <div className="fold">
           <button
@@ -2003,10 +2042,39 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           )}
         </div>
       </div>
+      )}
     </section>
   );
+  };
 
-  const renderCodesSection = () => (
+  const renderCodesSection = () => {
+    const showCodesSkeleton = globalCouponsLoading && filteredCoupons.length === 0;
+
+    const CodesTableSkeleton = () => (
+      <>
+        <div className="codes-skeleton__header">
+          <Skeleton width="25%" height={12} />
+          <Skeleton width="18%" height={12} />
+          <Skeleton width="20%" height={12} />
+          <Skeleton width="22%" height={12} />
+          <Skeleton width="15%" height={12} />
+        </div>
+        <div className="codes-skeleton__body">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={`codes-skeleton-row-${index}`} className="codes-skeleton__row">
+              <Skeleton width="20%" height={14} />
+              <Skeleton width="26%" height={12} />
+              <Skeleton width="18%" height={12} />
+              <Skeleton width="22%" height={12} />
+              <Skeleton width="14%" height={12} />
+              <Skeleton width="18%" height={30} radius="full" />
+            </div>
+          ))}
+        </div>
+      </>
+    );
+
+    return (
     <section className="admin-section admin-section--codes" aria-label="Códigos compartidos">
       <header className="admin-section__head">
         <div>
@@ -2050,11 +2118,9 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         </button>
         {codesFoldOpen && (
           <div className="fold__body">
-            <div className="codes-table-wrapper">
-              {globalCouponsLoading && filteredCoupons.length === 0 ? (
-                <p className="codes-placeholder" aria-busy="true">
-                  Cargando códigos…
-                </p>
+            <div className={`codes-table-wrapper${showCodesSkeleton ? " codes-skeleton" : ""}`}>
+              {showCodesSkeleton ? (
+                <CodesTableSkeleton />
               ) : filteredCoupons.length === 0 ? (
                 <p className="codes-placeholder">No hay códigos bajo ese estado.</p>
               ) : (
@@ -2099,8 +2165,12 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       </div>
     </section>
   );
+  };
 
-  const renderOperationsSection = () => (
+  const renderOperationsSection = () => {
+    const showOperationsSkeleton = ordersLoading && orders.length === 0;
+
+    return (
     <section className="admin-section admin-section--operations" aria-label="Panel operativo">
       <header className="admin-section__head">
         <div>
@@ -2121,28 +2191,40 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
         {operationsFold.metrics && (
           <div className="fold__body">
             <div className="operations-grid">
-              <article>
-                <span>Pedidos totales</span>
-                <strong>{operationsMetrics.totalOrders}</strong>
-              </article>
-              <article>
-                <span>Pipeline pendiente</span>
-                <strong>{operationsMetrics.pendingCount}</strong>
-                <small>{formatCurrency(operationsMetrics.pendingValue)}</small>
-              </article>
-              <article>
-                <span>Ingresos cerrados</span>
-                <strong>{formatCurrency(operationsMetrics.revenueFulfilled)}</strong>
-              </article>
-              <article>
-                <span>Ticket promedio</span>
-                <strong>{formatCurrency(operationsMetrics.avgTicket)}</strong>
-              </article>
-              <article>
-                <span>Completados hoy</span>
-                <strong>{operationsMetrics.fulfilledToday}</strong>
-                <small>{formatCurrency(operationsMetrics.fulfilledTodayValue)}</small>
-              </article>
+              {showOperationsSkeleton
+                ? Array.from({ length: 5 }).map((_, index) => (
+                    <article key={`ops-skeleton-${index}`} className="operations-card operations-card--skeleton" aria-hidden="true">
+                      <Skeleton width="65%" height={12} />
+                      <Skeleton width="40%" height={24} />
+                      <Skeleton width="55%" height={12} />
+                    </article>
+                  ))
+                : (
+                    <>
+                      <article>
+                        <span>Pedidos totales</span>
+                        <strong>{operationsMetrics.totalOrders}</strong>
+                      </article>
+                      <article>
+                        <span>Pipeline pendiente</span>
+                        <strong>{operationsMetrics.pendingCount}</strong>
+                        <small>{formatCurrency(operationsMetrics.pendingValue)}</small>
+                      </article>
+                      <article>
+                        <span>Ingresos cerrados</span>
+                        <strong>{formatCurrency(operationsMetrics.revenueFulfilled)}</strong>
+                      </article>
+                      <article>
+                        <span>Ticket promedio</span>
+                        <strong>{formatCurrency(operationsMetrics.avgTicket)}</strong>
+                      </article>
+                      <article>
+                        <span>Completados hoy</span>
+                        <strong>{operationsMetrics.fulfilledToday}</strong>
+                        <small>{formatCurrency(operationsMetrics.fulfilledTodayValue)}</small>
+                      </article>
+                    </>
+                  )}
             </div>
           </div>
         )}
@@ -2200,12 +2282,16 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       </div>
     </section>
   );
+  };
 
   let sectionContent: JSX.Element;
 
   switch (activeSection) {
     case "orders":
       sectionContent = renderOrdersSection();
+      break;
+    case "publish":
+      sectionContent = <AdminPublishSection />;
       break;
     case "clients":
       sectionContent = renderCustomersSection();
@@ -2253,20 +2339,59 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
             <small>v2 · Experiencia reconstruida</small>
           </footer>
         </aside>
+        <div
+          className={`admin-hub__overlay${sidebarOpen ? " is-visible" : ""}`}
+          role="presentation"
+          onClick={guaranteeClosedSidebar}
+        />
         <div className="admin-hub__viewport">
           <header className="admin-hub__topbar">
-            <button className="admin-hub__burger" type="button" onClick={toggleSidebar} aria-label="Alternar menú">
+            <button
+              className="admin-hub__burger"
+              type="button"
+              onClick={toggleSidebar}
+              aria-expanded={sidebarOpen}
+              aria-label="Alternar menú"
+            >
               ☰
             </button>
             <div>
               <span>{selectedSection.description}</span>
               <h1>{selectedSection.label}</h1>
             </div>
+            <div className="admin-hub__topbar-actions">
+              <button
+                type="button"
+                className="chip-action chip-action--neutral"
+                onClick={() => handleSectionChange("publish")}
+              >
+                Publicar
+              </button>
+              <button
+                type="button"
+                className="chip-action chip-action--primary"
+                onClick={() => setKitchenOpen(true)}
+              >
+                Modo cocina
+              </button>
+            </div>
             <div className="admin-hub__user">
               <span>{user.displayName ?? user.email ?? "Admin"}</span>
               <small>Equipo Pollos Tello’s</small>
             </div>
           </header>
+          <nav className="admin-hub__tabs" aria-label="Secciones de administración">
+            {SECTION_CONFIG.map((section) => (
+              <button
+                key={`tab-${section.id}`}
+                type="button"
+                className={`admin-hub__tab${activeSection === section.id ? " is-active" : ""}`}
+                onClick={() => handleSectionChange(section.id)}
+              >
+                {section.label}
+              </button>
+            ))}
+          </nav>
           <main className="admin-hub__content">{sectionContent}</main>
         </div>
       </div>
@@ -2278,6 +2403,14 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           setCancelOrderId(null);
         }}
         onConfirm={handleConfirmCancelOrder}
+      />
+      <KitchenOverlay
+        open={kitchenOpen}
+        onClose={() => setKitchenOpen(false)}
+        orders={kitchenOrders}
+        renderActions={renderOrderActions}
+        isSlaBreached={isOrderSlaBreached}
+        loading={ordersLoading}
       />
       {selectedCustomer && rewardModalOpen && (
         <div className="admin-modal" role="dialog" aria-modal="true">
@@ -2424,3 +2557,123 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     </>
   );
 }
+
+type OrdersWorkspaceSkeletonProps = {
+  pipeline: boolean;
+  columnCount: number;
+  listCount: number;
+  includeDetail: boolean;
+};
+
+const OrdersWorkspaceSkeleton = ({
+  pipeline,
+  columnCount,
+  listCount,
+  includeDetail,
+}: OrdersWorkspaceSkeletonProps) => {
+  const renderCardSkeleton = (key: string) => (
+    <article key={key} className={`${ordersStyles.card} ${ordersStyles.cardSkeleton}`}>
+      <div className={ordersStyles.cardHead}>
+        <Skeleton width="60%" height={16} />
+        <Skeleton width="26%" height={18} radius="full" />
+      </div>
+      <div className={ordersStyles.cardBody}>
+        <Skeleton width="72%" height={14} />
+        <Skeleton width="48%" height={12} />
+      </div>
+      <div className={ordersStyles.cardSkeletonMeta}>
+        <Skeleton width="55%" height={12} />
+        <Skeleton width="40%" height={12} />
+      </div>
+      <div className={ordersStyles.cardSkeletonMeta}>
+        <Skeleton width="60%" height={12} />
+        <Skeleton width="44%" height={12} />
+      </div>
+      <div className={ordersStyles.cardSkeletonActions}>
+        <Skeleton width={132} height={34} radius="full" />
+        <Skeleton width={146} height={34} radius="full" />
+      </div>
+    </article>
+  );
+
+  const renderDetailSkeleton = () => (
+    <article className={`${ordersStyles.card} ${ordersStyles.detailSkeleton}`}>
+      <div className={ordersStyles.cardHead}>
+        <Skeleton width="65%" height={18} />
+        <Skeleton width="28%" height={18} radius="full" />
+      </div>
+      <div className={ordersStyles.cardBody}>
+        <Skeleton width="70%" height={14} />
+        <Skeleton width="52%" height={12} />
+      </div>
+      <div className={ordersStyles.cardSkeletonMeta}>
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton key={`detail-meta-${index}`} height={12} />
+        ))}
+      </div>
+      <div className={ordersStyles.cardSkeletonTimeline}>
+        {Array.from({ length: 4 }).map((_, index) => (
+          <Skeleton key={`detail-step-${index}`} height={14} />
+        ))}
+      </div>
+      <div className={ordersStyles.cardSkeletonActions}>
+        <Skeleton width={150} height={36} radius="full" />
+        <Skeleton width={132} height={36} radius="full" />
+      </div>
+    </article>
+  );
+
+  if (pipeline) {
+    return (
+      <>
+        <div className={ordersStyles.pipeline} aria-hidden="true">
+          {Array.from({ length: Math.max(1, columnCount) }).map((_, columnIndex) => (
+            <section
+              key={`pipeline-skeleton-${columnIndex}`}
+              className={`${ordersStyles.column} ${ordersStyles.columnSkeleton}`}
+            >
+              <header>
+                <div>
+                  <Skeleton width="60%" height={16} />
+                  <Skeleton width="48%" height={12} />
+                </div>
+                <Skeleton width={36} height={32} radius="full" />
+              </header>
+              <div className={ordersStyles.list}>
+                {Array.from({ length: 2 }).map((_, cardIndex) =>
+                  renderCardSkeleton(`pipeline-${columnIndex}-${cardIndex}`)
+                )}
+              </div>
+            </section>
+          ))}
+        </div>
+        {includeDetail && <aside className={ordersStyles.detail}>{renderDetailSkeleton()}</aside>}
+      </>
+    );
+  }
+
+  const listItems = Math.max(1, Math.min(listCount, 4));
+
+  return (
+    <>
+      <section
+        className={`${ordersStyles.listPanel} ${ordersStyles.listPanelSkeleton}`}
+        aria-hidden="true"
+      >
+        <header className={ordersStyles.listHeader}>
+          <div>
+            <Skeleton width="52%" height={16} />
+            <Skeleton width="34%" height={12} />
+          </div>
+          <Skeleton width={110} height={28} radius="full" />
+        </header>
+        <div className={ordersStyles.list}>
+          {Array.from({ length: listItems }).map((_, index) =>
+            renderCardSkeleton(`list-${index}`)
+          )}
+        </div>
+      </section>
+      {includeDetail && <aside className={ordersStyles.detail}>{renderDetailSkeleton()}</aside>}
+    </>
+  );
+};
