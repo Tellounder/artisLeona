@@ -3178,16 +3178,15 @@
   background: rgba(12, 6, 6, 0.65);
   backdrop-filter: blur(6px);
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding: clamp(70px, 14vh, 96px) clamp(14px, 4vw, 24px) clamp(24px, 6vw, 40px);
-  overflow-y: auto;
+  padding: clamp(24px, 6vw, 40px);
   z-index: 160;
 }
 
 .admin-modal__box {
-  width: var(--modal-size-s);
-  max-height: calc(100vh - clamp(120px, 18vh, 140px));
+  width: min(540px, 94vw);
+  max-height: min(88vh, 760px);
   background: color-mix(in srgb, var(--admin-surface) 96%, transparent);
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--admin-border) 70%, transparent);
@@ -3504,14 +3503,9 @@
     padding: 10px 12px;
   }
 
-  .admin-modal {
-    align-items: center;
-    padding: 24px;
-  }
-
   .admin-modal__box {
-    width: min(480px, 92vw);
-    max-height: min(88vh, 720px);
+    width: min(520px, 90vw);
+    max-height: min(86vh, 720px);
     border-radius: 24px;
   }
 
@@ -3530,6 +3524,25 @@
 
   .admin-modal__footer {
     padding: 16px 24px 22px;
+  }
+}
+
+@media (max-width: 740px) {
+  .admin-modal {
+    align-items: flex-start;
+    padding: clamp(72px, 14vh, 90px) clamp(16px, 5vw, 24px) clamp(28px, 8vh, 46px);
+  }
+
+  .admin-modal__box {
+    width: min(100%, 640px);
+    max-height: calc(100vh - clamp(96px, 18vh, 120px));
+    border-radius: 22px;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-modal__box {
+    border-radius: 20px;
   }
 }
 :where(.admin-shell, .admin-hub) * {
