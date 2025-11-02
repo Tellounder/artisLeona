@@ -454,10 +454,6 @@ export function AdminPublishSection() {
   const [imageInfo, setImageInfo] = useState<{ original: number; optimized: number; dimensions: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-<<<<<<< HEAD
-  const cameraInputRef = useRef<HTMLInputElement | null>(null);
-=======
->>>>>>> 83b7fdc (feat(admin): add camera capture and hide native inputs)
 
   const titleMetrics = useMemo(() => getCharMetrics(itemDraft.name, FIELD_LIMITS.title), [itemDraft.name]);
   const shortNameMetrics = useMemo(() => getCharMetrics(itemDraft.shortName, FIELD_LIMITS.shortName), [itemDraft.shortName]);
