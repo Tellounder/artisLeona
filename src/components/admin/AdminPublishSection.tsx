@@ -1545,8 +1545,7 @@ export function AdminPublishSection() {
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*"
-                          capture="environment"
+                        accept="image/*"
                           className={publishStyles.publishFileInput}
                           onChange={(event) => {
                             void handleImageFileChange(event.target.files?.[0] ?? null);
