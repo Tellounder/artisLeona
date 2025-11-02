@@ -445,9 +445,12 @@
   flex-wrap: wrap;
 }
 
-.publishImageActions input[type="file"] {
-  font-size: 0.8rem;
-  color: var(--admin-text-soft);
+.publishImageActions button {
+  min-width: 140px;
+}
+
+.publishFileInput {
+  display: none;
 }
 
 .publishImagePreview {

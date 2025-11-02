@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiMenuCategory, type ApiMenuItem } from "utils/api";
 import { formatCurrency } from "utils/orders";
 import publishStyles from "../../pages/admin/AdminPublish.module.css";
@@ -453,6 +453,8 @@ export function AdminPublishSection() {
   const [imageProcessing, setImageProcessing] = useState(false);
   const [imageInfo, setImageInfo] = useState<{ original: number; optimized: number; dimensions: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const titleMetrics = useMemo(() => getCharMetrics(itemDraft.name, FIELD_LIMITS.title), [itemDraft.name]);
   const shortNameMetrics = useMemo(() => getCharMetrics(itemDraft.shortName, FIELD_LIMITS.shortName), [itemDraft.shortName]);
@@ -481,6 +483,7 @@ export function AdminPublishSection() {
   useEffect(() => {
     const meta = itemDraft.metadata;
     if (!meta) {
+      setImageInfo(null);
       return;
     }
     const original = typeof meta.imageOriginalSize === "number" ? meta.imageOriginalSize : null;
@@ -489,6 +492,8 @@ export function AdminPublishSection() {
 
     if (original && optimized && dimensions) {
       setImageInfo({ original, optimized, dimensions });
+    } else {
+      setImageInfo(null);
     }
   }, [itemDraft.metadata]);
 
@@ -1537,23 +1542,59 @@ export function AdminPublishSection() {
                         }}
                         placeholder="Pegá un enlace https:// o cargá una imagen"
                       />
-                      <div className={publishStyles.publishImageActions}>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          onChange={(event) => {
-                            void handleImageFileChange(event.target.files?.[0] ?? null);
-                            if (event.target) {
-                              event.target.value = "";
-                            }
-                          }}
-                        />
-                        {itemDraft.imageUrl && (
-                          <button type="button" className="chip-action chip-action--neutral" onClick={handleClearImage}>
-                            Quitar
-                          </button>
-                        )}
-                      </div>
+                    <div className={publishStyles.publishImageActions}>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className={publishStyles.publishFileInput}
+                        onChange={(event) => {
+                          void handleImageFileChange(event.target.files?.[0] ?? null);
+                          if (event.target) {
+                            event.target.value = "";
+                          }
+                        }}
+                      />
+                      <input
+                        ref={cameraInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className={publishStyles.publishFileInput}
+                        onChange={(event) => {
+                          void handleImageFileChange(event.target.files?.[0] ?? null);
+                          if (event.target) {
+                            event.target.value = "";
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary btn-pill"
+                        onClick={() => fileInputRef.current?.click()}
+                        disabled={imageProcessing}
+                      >
+                        Subir archivo
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-pill"
+                        onClick={() => cameraInputRef.current?.click()}
+                        disabled={imageProcessing}
+                      >
+                        Usar cámara
+                      </button>
+                      {itemDraft.imageUrl && (
+                        <button
+                          type="button"
+                          className="chip-action chip-action--neutral"
+                          onClick={handleClearImage}
+                          disabled={imageProcessing}
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
                     {itemDraft.imageUrl && (
                       <div className={publishStyles.publishImagePreview}>
                         <img
