@@ -1204,7 +1204,42 @@
   padding: 0 clamp(18px, 4vw, 40px) clamp(28px, 6vw, 56px);
 }
 
-@media (max-width: 720px) {
+@media (min-width: 820px) {
+  .admin-shell {
+    grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr);
+    gap: clamp(18px, 3vw, 32px);
+    padding-inline: clamp(24px, 4vw, 56px);
+    justify-content: center;
+  }
+
+  .admin-shell__sidebar {
+    position: sticky;
+    top: clamp(20px, 3vw, 36px);
+    height: calc(100vh - clamp(40px, 6vw, 80px));
+    border-radius: 22px;
+    padding: clamp(22px, 3vw, 32px);
+    box-shadow: 0 22px 60px rgba(12, 8, 4, 0.22);
+  }
+
+  .admin-shell__content {
+    margin: clamp(20px, 3vw, 40px) auto clamp(40px, 6vw, 96px);
+    border-radius: 28px;
+    overflow: hidden;
+    background: radial-gradient(circle at top, rgba(255, 255, 255, 0.05), transparent 65%)
+      color-mix(in srgb, var(--background) 92%, rgba(255, 255, 255, 0.04));
+    border: 1px solid rgba(255, 255, 255, 0.04);
+  }
+
+  .admin-shell__topbar {
+    padding: clamp(20px, 3vw, 32px) clamp(32px, 4vw, 48px) clamp(16px, 2.5vw, 26px);
+  }
+
+  .admin-shell__main {
+    padding: clamp(22px, 3vw, 34px) clamp(32px, 4vw, 52px) clamp(42px, 6vw, 88px);
+  }
+}
+
+@media (max-width: 760px) {
   .admin-shell {
     grid-template-columns: minmax(0, 1fr);
   }
