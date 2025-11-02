@@ -311,7 +311,127 @@ const resolveItemSection = (item: ApiMenuItem, categories: ApiMenuCategory[]): M
   return resolveMenuSection(category);
 };
 
-const MAX_IMAGE_SIZE = 450 * 1024; // ≈450 KB para mantener la request ligera
+const MAX_RAW_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB máximo para el archivo original
+const MAX_OPTIMIZED_IMAGE_SIZE = 65 * 1024; // ≈65 KB para que el base64 quede <100 KB
+const MAX_BASE64_LENGTH = 96_000; // longitud máxima de la URL base64 resultante
+const MAX_IMAGE_DIMENSION = 1200; // píxeles (lado mayor)
+
+type OptimizedImage = {
+  dataUrl: string;
+  optimizedBytes: number;
+  width: number;
+  height: number;
+  quality: number;
+};
+
+const readBlobAsDataURL = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("No pudimos leer la imagen optimizada."));
+    reader.readAsDataURL(blob);
+  });
+
+const loadImageForCanvas = async (file: File) => {
+  const objectURL = URL.createObjectURL(file);
+
+  const dispose = () => URL.revokeObjectURL(objectURL);
+
+  if ("createImageBitmap" in window && typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        width: bitmap.width,
+        height: bitmap.height,
+        draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+          ctx.drawImage(bitmap, 0, 0, width, height);
+        },
+        dispose: () => {
+          bitmap.close();
+          dispose();
+        },
+      };
+    } catch (error) {
+      dispose();
+      throw error;
+    }
+  }
+
+  const imageElement = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("No pudimos procesar la imagen."));
+    img.src = objectURL;
+  });
+
+  return {
+    width: imageElement.naturalWidth,
+    height: imageElement.naturalHeight,
+    draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => {
+      ctx.drawImage(imageElement, 0, 0, width, height);
+    },
+    dispose,
+  };
+};
+
+const optimizeImageFile = async (file: File): Promise<OptimizedImage> => {
+  const image = await loadImageForCanvas(file);
+  const maxSide = Math.max(image.width, image.height) || 1;
+  const scale = maxSide > MAX_IMAGE_DIMENSION ? MAX_IMAGE_DIMENSION / maxSide : 1;
+  const width = Math.max(1, Math.round(image.width * scale));
+  const height = Math.max(1, Math.round(image.height * scale));
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d", { alpha: true });
+  if (!ctx) {
+    image.dispose();
+    throw new Error("No pudimos preparar el lienzo para la imagen.");
+  }
+
+  ctx.clearRect(0, 0, width, height);
+  image.draw(ctx, width, height);
+  image.dispose();
+
+  let quality = 0.82;
+  let blob: Blob | null = null;
+  const mime = "image/webp";
+
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, quality));
+    if (!blob) {
+      break;
+    }
+    if (blob.size <= MAX_OPTIMIZED_IMAGE_SIZE || quality <= 0.5) {
+      break;
+    }
+    quality -= 0.1;
+  }
+
+  if (!blob) {
+    throw new Error("No pudimos optimizar la imagen.");
+  }
+
+  if (blob.size > MAX_OPTIMIZED_IMAGE_SIZE) {
+    throw new Error("La imagen sigue siendo muy pesada después de optimizarla. Probá con otra o reducila un poco más.");
+  }
+
+  const dataUrl = await readBlobAsDataURL(blob);
+
+  if (dataUrl.length > MAX_BASE64_LENGTH) {
+    throw new Error("La imagen optimizada sigue siendo demasiado grande para enviarla.");
+  }
+
+  return {
+    dataUrl,
+    optimizedBytes: blob.size,
+    width,
+    height,
+    quality,
+  };
+};
 
 export function AdminPublishSection() {
   const [menuCategories, setMenuCategories] = useState<ApiMenuCategory[]>([]);
@@ -330,6 +450,8 @@ export function AdminPublishSection() {
   const [savingCategory, setSavingCategory] = useState(false);
   const [savingItem, setSavingItem] = useState(false);
   const [itemActionLoading, setItemActionLoading] = useState<string | null>(null);
+  const [imageProcessing, setImageProcessing] = useState(false);
+  const [imageInfo, setImageInfo] = useState<{ original: number; optimized: number; dimensions: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
 
   const titleMetrics = useMemo(() => getCharMetrics(itemDraft.name, FIELD_LIMITS.title), [itemDraft.name]);
@@ -348,17 +470,6 @@ export function AdminPublishSection() {
     return { savings, percentage };
   }, [itemDraft.basePrice, itemDraft.originalPrice]);
 
-  const imageInfo = useMemo(() => {
-    const meta = itemDraft.metadata;
-    if (!meta) {
-      return { name: null as string | null, sizeKb: null as number | null };
-    }
-    const name = typeof meta["imageName"] === "string" ? (meta["imageName"] as string) : null;
-    const sizeBytes = typeof meta["imageSize"] === "number" ? (meta["imageSize"] as number) : null;
-    const sizeKb = sizeBytes ? Math.round(sizeBytes / 102.4) / 10 : null;
-    return { name, sizeKb };
-  }, [itemDraft.metadata]);
-
   useEffect(() => {
     if (!menuFeedback) {
       return;
@@ -366,6 +477,20 @@ export function AdminPublishSection() {
     const timer = window.setTimeout(() => setMenuFeedback(null), 4000);
     return () => window.clearTimeout(timer);
   }, [menuFeedback]);
+
+  useEffect(() => {
+    const meta = itemDraft.metadata;
+    if (!meta) {
+      return;
+    }
+    const original = typeof meta.imageOriginalSize === "number" ? meta.imageOriginalSize : null;
+    const optimized = typeof meta.imageOptimizedSize === "number" ? meta.imageOptimizedSize : null;
+    const dimensions = typeof meta.imageDimensions === "string" ? meta.imageDimensions : null;
+
+    if (original && optimized && dimensions) {
+      setImageInfo({ original, optimized, dimensions });
+    }
+  }, [itemDraft.metadata]);
 
   const loadMenuCatalog = useCallback(
     async (mode: "initial" | "refresh" = "initial") => {
@@ -475,12 +600,16 @@ export function AdminPublishSection() {
       const category = menuCategories.find((candidate) => candidate.id === fallbackCategoryId) ?? null;
       return createEmptyItemDraft(fallbackCategoryId, resolveMenuSection(category));
     });
+    setImageProcessing(false);
+    setImageInfo(null);
+    setImageError(null);
   };
 
   const handleImageFileChange = useCallback(
-    (file: File | null) => {
+    async (file: File | null) => {
       if (!file) {
         setImageError(null);
+        setImageInfo(null);
         return;
       }
 
@@ -491,47 +620,82 @@ export function AdminPublishSection() {
         return;
       }
 
-      if (file.size > MAX_IMAGE_SIZE) {
-        const kb = Math.round(file.size / 102.4) / 10;
-        const limitKb = Math.round(MAX_IMAGE_SIZE / 102.4) / 10;
-        const message = `La imagen pesa ${kb.toFixed(1)} KB. Subí una imagen de hasta ${limitKb.toFixed(1)} KB (ideal < 400 KB).`;
+      if (file.size > MAX_RAW_IMAGE_SIZE) {
+        const mb = file.size / (1024 * 1024);
+        const message = `La imagen pesa ${mb.toFixed(2)} MB. Subí una imagen de hasta 5 MB para optimizarla automáticamente.`;
         setImageError(message);
         setMenuFeedback({ kind: "error", message });
         return;
       }
 
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === "string" ? reader.result : "";
-        setItemDraft((prev) => ({
-          ...prev,
-          imageUrl: result,
-          metadata: {
-            ...(prev.metadata ?? {}),
-            imageName: file.name,
-            imageSize: file.size,
-            imageType: file.type,
-          },
-        }));
+      try {
+        setImageProcessing(true);
+        const optimized = await optimizeImageFile(file);
+
+        setItemDraft((prev) => {
+          const metadata = { ...(prev.metadata ?? {}) };
+          metadata.imageName = file.name;
+          metadata.imageOriginalSize = file.size;
+          metadata.imageOptimizedSize = optimized.optimizedBytes;
+          metadata.imageDimensions = `${optimized.width}x${optimized.height}`;
+          metadata.imageQuality = Number(optimized.quality.toFixed(2));
+          metadata.imageType = file.type;
+          metadata.imageMime = "image/webp";
+
+          return {
+            ...prev,
+            imageUrl: optimized.dataUrl,
+            metadata,
+          };
+        });
+
         setImageError(null);
-        setMenuFeedback({ kind: "success", message: `Imagen cargada: ${file.name}` });
-      };
-      reader.onerror = () => {
-        const message = "No pudimos leer la imagen seleccionada.";
+        setImageInfo({
+          original: file.size,
+          optimized: optimized.optimizedBytes,
+          dimensions: `${optimized.width}×${optimized.height}`,
+        });
+
+        const optimizedKb = (optimized.optimizedBytes / 1024).toFixed(1);
+        setMenuFeedback({ kind: "success", message: `Imagen optimizada a ${optimizedKb} KB.` });
+      } catch (error) {
+        console.error(error);
+        const message = error instanceof Error ? error.message : "No pudimos procesar la imagen seleccionada.";
         setImageError(message);
+        setImageInfo(null);
+        setItemDraft((prev) => {
+          const metadata = { ...(prev.metadata ?? {}) };
+          delete metadata.imageName;
+          delete metadata.imageOriginalSize;
+          delete metadata.imageOptimizedSize;
+          delete metadata.imageDimensions;
+          delete metadata.imageQuality;
+          delete metadata.imageType;
+          delete metadata.imageMime;
+          return {
+            ...prev,
+            imageUrl: prev.imageUrl,
+            metadata,
+          };
+        });
         setMenuFeedback({ kind: "error", message });
-      };
-      reader.readAsDataURL(file);
+      } finally {
+        setImageProcessing(false);
+      }
     },
-    [setMenuFeedback],
+    [],
   );
 
   const handleClearImage = () => {
     setItemDraft((prev) => {
       const metadata = { ...(prev.metadata ?? {}) };
       delete metadata.imageName;
-      delete metadata.imageSize;
+      delete metadata.imageOriginalSize;
+      delete metadata.imageOptimizedSize;
+      delete metadata.imageDimensions;
+      delete metadata.imageQuality;
       delete metadata.imageType;
+      delete metadata.imageMime;
       return {
         ...prev,
         imageUrl: "",
@@ -539,6 +703,8 @@ export function AdminPublishSection() {
       };
     });
     setImageError(null);
+    setImageInfo(null);
+    setImageProcessing(false);
   };
 
   const handleCategorySubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -1361,9 +1527,14 @@ export function AdminPublishSection() {
                       <input
                         type="text"
                         value={itemDraft.imageUrl}
-                        onChange={(event) =>
-                          setItemDraft((prev) => ({ ...prev, imageUrl: event.target.value }))
-                        }
+                        onChange={(event) => {
+                          const nextValue = event.target.value;
+                          setItemDraft((prev) => ({ ...prev, imageUrl: nextValue }));
+                          if (!nextValue) {
+                            setImageInfo(null);
+                            setImageError(null);
+                          }
+                        }}
                         placeholder="Pegá un enlace https:// o cargá una imagen"
                       />
                       <div className={publishStyles.publishImageActions}>
@@ -1371,7 +1542,7 @@ export function AdminPublishSection() {
                           type="file"
                           accept="image/png,image/jpeg,image/webp"
                           onChange={(event) => {
-                            handleImageFileChange(event.target.files?.[0] ?? null);
+                            void handleImageFileChange(event.target.files?.[0] ?? null);
                             if (event.target) {
                               event.target.value = "";
                             }
@@ -1391,16 +1562,15 @@ export function AdminPublishSection() {
                         />
                       </div>
                     )}
-                    {imageError ? (
+                    {imageProcessing ? (
+                      <small className={publishStyles.publishImageMeta}>Optimizando imagen…</small>
+                    ) : imageError ? (
                       <small className={publishStyles.publishImageMetaError}>{imageError}</small>
-                    ) : (
-                      (imageInfo.name || imageInfo.sizeKb) && (
-                        <small className={publishStyles.publishImageMeta}>
-                          {imageInfo.name}
-                          {imageInfo.sizeKb ? ` · ${imageInfo.sizeKb} KB` : ""}
-                        </small>
-                      )
-                    )}
+                    ) : imageInfo ? (
+                      <small className={publishStyles.publishImageMeta}>
+                        {`${(imageInfo.original / 1024).toFixed(1)} KB original · ${(imageInfo.optimized / 1024).toFixed(1)} KB optimizada · ${imageInfo.dimensions}`}
+                      </small>
+                    ) : null}
                   </div>
                 </label>
                   <label className={publishStyles.publishField}>
