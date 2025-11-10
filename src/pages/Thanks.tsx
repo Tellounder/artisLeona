@@ -218,7 +218,6 @@ export function Thanks() {
                 height={RING_SIZE}
                 viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`}
                 role="presentation"
-                style={{ filter: "drop-shadow(0 12px 28px rgba(0,0,0,0.35))" }}
               >
                 <circle
                   cx={RING_SIZE / 2}

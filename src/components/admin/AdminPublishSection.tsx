@@ -1,4 +1,5 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Camera, Edit3 } from "lucide-react";
 import { api, type ApiMenuCategory, type ApiMenuItem } from "utils/api";
 import { formatCurrency } from "utils/orders";
 import publishStyles from "../../pages/admin/AdminPublish.module.css";
@@ -30,49 +31,37 @@ const clampText = (value: string | null | undefined, limit: number) => {
   return safe.length > limit ? safe.slice(0, limit) : safe;
 };
 
-const AUDIENCE_OPTIONS: Array<{ value: Audience; label: string; description: string; helper?: string }> = [
+const AUDIENCE_OPTIONS: Array<{
+  value: Audience;
+  label: string;
+  description: string;
+  helper?: string;
+}> = [
   {
     value: "all",
     label: "Todos los clientes",
-    description: "Lo ven invitados y registrados en la carta y el checkout.",
+    description: "El producto aparece para invitados y registrados en la carta y el checkout.",
   },
   {
     value: "registered",
     label: "Solo registrados",
     description: "Los invitados lo ven bloqueado hasta iniciar sesión.",
-    helper: "Útil para beneficios premium o combos nivel dios.",
+    helper: "Ideal para combos exclusivos o beneficios premium.",
   },
   {
     value: "guest",
     label: "Solo invitados",
-    description: "Solo aparece antes de iniciar sesión (ej. bienvenida).",
+    description: "Visible únicamente antes de iniciar sesión. Útil como bienvenida o promoción inicial.",
   },
 ];
 
-type MenuSection = "combos" | "individuales" | "extras";
+type MenuVariant = "combos" | "individuales" | "extras" | "generic";
 
-const MENU_SECTION_OPTIONS: Array<{ value: MenuSection; label: string; description: string }> = [
-  {
-    value: "combos",
-    label: "Combos",
-    description: "Se muestra en el carrusel principal.",
-  },
-  {
-    value: "individuales",
-    label: "Individuales",
-    description: "Bloque de platos individuales.",
-  },
-  {
-    value: "extras",
-    label: "Extras / Toppings",
-    description: "Tarjetas pequeñas con extras y toppings.",
-  },
-];
-
-const MENU_SECTION_LABELS: Record<MenuSection, string> = {
+const MENU_VARIANT_LABELS: Record<MenuVariant, string> = {
   combos: "Combos",
   individuales: "Individuales",
   extras: "Extras / Toppings",
+  generic: "Sección",
 };
 
 type MenuCategoryFormState = {
@@ -107,7 +96,6 @@ type MenuItemFormState = {
   isVisible: boolean;
   sortOrder: string;
   audience: Audience;
-  section: MenuSection;
   metadata: Record<string, unknown>;
   options: MenuItemOptionFormState[];
 };
@@ -121,7 +109,7 @@ const createEmptyCategoryDraft = (): MenuCategoryFormState => ({
   isActive: true,
 });
 
-const createEmptyItemDraft = (categoryId: string, section: MenuSection): MenuItemFormState => ({
+const createEmptyItemDraft = (categoryId: string): MenuItemFormState => ({
   categoryId,
   name: "",
   shortName: "",
@@ -136,7 +124,6 @@ const createEmptyItemDraft = (categoryId: string, section: MenuSection): MenuIte
   isVisible: true,
   sortOrder: "",
   audience: "all",
-  section,
   metadata: {},
   options: [],
 });
@@ -158,24 +145,14 @@ const hydrateCategoryDraft = (category: ApiMenuCategory): MenuCategoryFormState 
   isActive: category.isActive,
 });
 
-const hydrateItemDraft = (item: ApiMenuItem, fallbackSection: MenuSection): MenuItemFormState => {
+const hydrateItemDraft = (item: ApiMenuItem): MenuItemFormState => {
   const rawMetadata =
     typeof item.metadata === "object" && item.metadata !== null
       ? { ...(item.metadata as Record<string, unknown>) }
       : {};
 
-  const metadataSectionRaw =
-    typeof rawMetadata["section"] === "string" ? (rawMetadata["section"] as string).toLowerCase() : null;
-
   if ("section" in rawMetadata) delete rawMetadata.section;
   if ("audience" in rawMetadata) delete rawMetadata.audience;
-
-  const normalizeSection = (value: string | null): MenuSection => {
-    if (value === "individuales") return "individuales";
-    if (value === "extras" || value === "toppings") return "extras";
-    if (value === "combos") return "combos";
-    return fallbackSection;
-  };
 
   return {
     categoryId: item.categoryId,
@@ -192,7 +169,6 @@ const hydrateItemDraft = (item: ApiMenuItem, fallbackSection: MenuSection): Menu
     isVisible: item.isVisible,
     sortOrder: String(item.sortOrder ?? ""),
     audience: resolveAudience(item),
-    section: normalizeSection(metadataSectionRaw),
     metadata: rawMetadata,
     options: item.options.length
       ? item.options.map((option) =>
@@ -248,37 +224,23 @@ const normalizeImageValue = (value: string) => {
   throw new Error("La imagen debe ser una URL http(s) o un archivo de imagen en base64.");
 };
 
-const resolveCategoryKind = (
-  category: ApiMenuCategory | null | undefined,
-): "combo" | "individual" | "extra" | "generic" => {
+const resolveCategoryKind = (category: ApiMenuCategory | null | undefined): MenuVariant => {
   const slug = category?.slug?.toLowerCase() ?? "";
   const name = category?.name?.toLowerCase() ?? "";
 
   if (slug.includes("extra") || slug.includes("topping") || name.includes("extra") || name.includes("topping")) {
-    return "extra";
+    return "extras";
   }
 
-  if (slug.includes("individual") || slug.includes("plato") || name.includes("individual") || name.includes("plato")) {
-    return "individual";
+  if (slug.includes("individual") || name.includes("individual") || slug.includes("plato") || name.includes("plato")) {
+    return "individuales";
   }
 
-  if (slug.includes("combo") || slug.includes("promo") || name.includes("combo") || name.includes("promo")) {
-    return "combo";
+  if (slug.includes("combo") || name.includes("combo") || slug.includes("promo") || name.includes("promo")) {
+    return "combos";
   }
 
   return "generic";
-};
-
-const resolveMenuSection = (category: ApiMenuCategory | null | undefined): MenuSection => {
-  const kind = resolveCategoryKind(category);
-  switch (kind) {
-    case "individual":
-      return "individuales";
-    case "extra":
-      return "extras";
-    default:
-      return "combos";
-  }
 };
 
 const resolveAudience = (item: ApiMenuItem): Audience => {
@@ -298,23 +260,1030 @@ const resolveAudience = (item: ApiMenuItem): Audience => {
   return "all";
 };
 
-const resolveItemSection = (item: ApiMenuItem, categories: ApiMenuCategory[]): MenuSection => {
+const resolveItemVariant = (item: ApiMenuItem, categories: ApiMenuCategory[]): MenuVariant => {
   const rawMetadata = (item.metadata ?? {}) as Record<string, unknown>;
   const metadataSection =
     typeof rawMetadata["section"] === "string" ? (rawMetadata["section"] as string).toLowerCase() : null;
 
-  if (metadataSection === "individuales") return "individuales";
   if (metadataSection === "extras" || metadataSection === "toppings") return "extras";
+  if (metadataSection === "individuales") return "individuales";
   if (metadataSection === "combos") return "combos";
 
   const category = categories.find((candidate) => candidate.id === item.categoryId) ?? null;
-  return resolveMenuSection(category);
+  return resolveCategoryKind(category);
 };
 
-const MAX_RAW_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB máximo para el archivo original
-const MAX_OPTIMIZED_IMAGE_SIZE = 65 * 1024; // ≈65 KB para que el base64 quede <100 KB
-const MAX_BASE64_LENGTH = 96_000; // longitud máxima de la URL base64 resultante
-const MAX_IMAGE_DIMENSION = 1200; // píxeles (lado mayor)
+const resolveMenuSection = (category: ApiMenuCategory | null | undefined): MenuVariant => {
+  if (!category) {
+    return "generic";
+  }
+  return resolveCategoryKind(category);
+};
+
+const MAX_RAW_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
+const MAX_OPTIMIZED_IMAGE_SIZE = 65 * 1024; // ~65 KB
+const MAX_BASE64_LENGTH = 96_000;
+const MAX_IMAGE_DIMENSION = 1200;
+
+const DESIGN_PAGES = [
+  { id: "home", label: "Home" },
+  { id: "menu", label: "Menú" },
+] as const;
+
+type DesignPageId = (typeof DESIGN_PAGES)[number]["id"];
+type DesignBlockId =
+  | "notice"
+  | "carousel"
+  | "news"
+  | "deals"
+  | "signup"
+  | "zone"
+  | "menu-hero"
+  | "menu-skeleton"
+  | "menu-extras";
+
+const PAGE_LAYOUTS: Record<DesignPageId, DesignBlockId[]> = {
+  home: ["notice", "carousel", "news", "deals", "signup", "zone"],
+  menu: ["menu-hero", "menu-skeleton", "menu-extras"],
+};
+
+type BlockFieldId = "title" | "body" | "action";
+
+type FieldKind = "text" | "textarea" | "price" | "image" | "badge";
+
+type CollectionFieldDefinition = {
+  id: string;
+  label: string;
+  kind: FieldKind;
+  maxLength?: number;
+  placeholder?: string;
+};
+
+type BlockFieldValues = Partial<Record<BlockFieldId, string>>;
+type CollectionDefault = Record<string, string>;
+
+type SingleBlockBlueprint = {
+  id: DesignBlockId;
+  page: DesignPageId;
+  label: string;
+  helper: string;
+  kind: "single";
+  fields: BlockFieldId[];
+  defaults: BlockFieldValues;
+};
+
+type CollectionBlockBlueprint = {
+  id: DesignBlockId;
+  page: DesignPageId;
+  label: string;
+  helper: string;
+  kind: "collection";
+  itemLabel: string;
+  minItems: number;
+  maxItems: number;
+  itemFields: CollectionFieldDefinition[];
+  defaults: {
+    meta?: BlockFieldValues;
+    items: CollectionDefault[];
+  };
+  metaFields?: BlockFieldId[];
+};
+
+type BlockBlueprint = SingleBlockBlueprint | CollectionBlockBlueprint;
+
+const DESIGN_BLOCKS: BlockBlueprint[] = [
+  {
+    id: "notice",
+    page: "home",
+    label: "Aviso combos",
+    helper: "Marquesina superior con textos repetidos.",
+    kind: "single",
+    fields: ["title", "body"],
+    defaults: {
+      title: "TODOS NUESTROS COMBOS: ENTRADA · PRINCIPAL · POSTRE",
+      body: "Texto en marquesina",
+    },
+  },
+  {
+    id: "carousel",
+    page: "home",
+    label: "Carrusel hero",
+    helper: "Slider principal con imágenes destacadas.",
+    kind: "collection",
+    itemLabel: "Slide",
+    minItems: 3,
+    maxItems: 6,
+    metaFields: ["title", "body"],
+    defaults: {
+      meta: {
+        title: "Slider hero",
+        body: "Imagen destacada con copy corto.",
+      },
+      items: [
+        { headline: "Pedidos programados", subhead: "Reservá para la hora exacta", imageUrl: "" },
+        { headline: "Beneficios exclusivos", subhead: "Descuentos para registrados", imageUrl: "" },
+        { headline: "Delivery propio", subhead: "Zona noroeste sin demoras", imageUrl: "" },
+      ],
+    },
+    itemFields: [
+      { id: "imageUrl", label: "Imagen", kind: "image", placeholder: "https://..." },
+      { id: "headline", label: "Titular", kind: "text", maxLength: 48 },
+      { id: "subhead", label: "Descripción", kind: "textarea", maxLength: 160 },
+    ],
+  },
+  {
+    id: "news",
+    page: "home",
+    label: "Aviso envío",
+    helper: "Tarjeta de envío gratis / información rápida.",
+    kind: "single",
+    fields: ["title", "body"],
+    defaults: {
+      title: "Envío gratis",
+      body: "Compra mínima $15.000",
+    },
+  },
+  {
+    id: "deals",
+    page: "home",
+    label: "Ofertas destacadas",
+    helper: "Grid de cuatro cards con precios y badges.",
+    kind: "collection",
+    itemLabel: "Tarjeta",
+    minItems: 4,
+    maxItems: 6,
+    metaFields: ["title", "body", "action"],
+    defaults: {
+      meta: {
+        title: "Ofertas",
+        body: "4 cards en grilla",
+        action: "Mostrar todas",
+      },
+      items: [
+        {
+          title: "Combo Familiar",
+          description: "2x Pollo clásico + guarniciones",
+          price: "25990",
+          compareAtPrice: "29990",
+          badge: "Nuevo",
+          imageUrl: "",
+        },
+        {
+          title: "Medio pollo + papas",
+          description: "Ideal para 2 personas",
+          price: "12990",
+          compareAtPrice: "14990",
+          badge: "Popular",
+          imageUrl: "",
+        },
+        {
+          title: "Alitas crispy",
+          description: "12 unidades con dip",
+          price: "10990",
+          compareAtPrice: "13990",
+          badge: "",
+          imageUrl: "",
+        },
+        {
+          title: "Sandwich XL",
+          description: "Pechuga + aderezos caseros",
+          price: "8990",
+          compareAtPrice: "11990",
+          badge: "Promo",
+          imageUrl: "",
+        },
+      ],
+    },
+    itemFields: [
+      { id: "imageUrl", label: "Imagen", kind: "image", placeholder: "https://..." },
+      { id: "title", label: "Título del producto", kind: "text", maxLength: 40 },
+      { id: "description", label: "Descripción corta", kind: "textarea", maxLength: 120 },
+      { id: "price", label: "Precio", kind: "price" },
+      { id: "compareAtPrice", label: "Precio anterior (tachado)", kind: "price" },
+      { id: "badge", label: "Etiqueta / badge", kind: "badge", maxLength: FIELD_LIMITS.badge },
+    ],
+  },
+  {
+    id: "signup",
+    page: "home",
+    label: "CTA registro",
+    helper: "Tarjeta azul para incentivar el login.",
+    kind: "single",
+    fields: ["title", "action"],
+    defaults: {
+      title: "¡Creá una cuenta y obtené beneficios exclusivos!",
+      action: "Crear cuenta",
+    },
+  },
+  {
+    id: "zone",
+    page: "home",
+    label: "Zona de reparto",
+    helper: "Mapa + listado de barrios.",
+    kind: "single",
+    fields: ["title", "body"],
+    defaults: {
+      title: "Zona de reparto",
+      body: "Mapa y listado de barrios",
+    },
+  },
+  {
+    id: "menu-hero",
+    page: "menu",
+    label: "Hero del menú",
+    helper: "Bienvenida y CTA para iniciar pedido.",
+    kind: "single",
+    fields: ["title", "body"],
+    defaults: {
+      title: "Primer pedido en segundos",
+      body: "CTA principal con botones de registro e invitado.",
+    },
+  },
+  {
+    id: "menu-skeleton",
+    page: "menu",
+    label: "Carrusel de combos",
+    helper: "Cards principales del menú.",
+    kind: "collection",
+    itemLabel: "Combo",
+    minItems: 3,
+    maxItems: 6,
+    metaFields: ["title", "body"],
+    defaults: {
+      meta: {
+        title: "Slider de combos",
+        body: "Cards grandes con precios y badges.",
+      },
+      items: [
+        {
+          title: "Combo Clásico",
+          description: "1 pollo + 2 guarniciones",
+          price: "18990",
+          compareAtPrice: "21990",
+          badge: "Top",
+          imageUrl: "",
+        },
+        {
+          title: "Combo Amigos",
+          description: "2 pollos + papas XL",
+          price: "34990",
+          compareAtPrice: "38990",
+          badge: "Nuevo",
+          imageUrl: "",
+        },
+        {
+          title: "Combo Light",
+          description: "Pechuga grill + ensalada",
+          price: "15990",
+          compareAtPrice: "18990",
+          badge: "",
+          imageUrl: "",
+        },
+      ],
+    },
+    itemFields: [
+      { id: "imageUrl", label: "Imagen", kind: "image", placeholder: "https://..." },
+      { id: "title", label: "Título", kind: "text", maxLength: 40 },
+      { id: "description", label: "Descripción", kind: "textarea", maxLength: 120 },
+      { id: "price", label: "Precio", kind: "price" },
+      { id: "compareAtPrice", label: "Precio anterior (tachado)", kind: "price" },
+      { id: "badge", label: "Badge", kind: "badge", maxLength: FIELD_LIMITS.badge },
+    ],
+  },
+  {
+    id: "menu-extras",
+    page: "menu",
+    label: "Extras / toppings",
+    helper: "Lista de extras compactos.",
+    kind: "collection",
+    itemLabel: "Extra",
+    minItems: 3,
+    maxItems: 8,
+    metaFields: ["title"],
+    defaults: {
+      meta: {
+        title: "Extras y toppings",
+      },
+      items: [
+        { title: "Salsa BBQ ahumada", price: "1500" },
+        { title: "Papas rústicas", price: "2800" },
+        { title: "Ensalada fresca", price: "2500" },
+      ],
+    },
+    itemFields: [
+      { id: "title", label: "Nombre", kind: "text", maxLength: 32 },
+      { id: "description", label: "Descripción (opcional)", kind: "textarea", maxLength: 120 },
+      { id: "price", label: "Precio", kind: "price" },
+    ],
+  },
+];
+
+const BLOCK_BLUEPRINT_MAP = DESIGN_BLOCKS.reduce<Record<DesignBlockId, BlockBlueprint>>((acc, block) => {
+  acc[block.id] = block;
+  return acc;
+}, {} as Record<DesignBlockId, BlockBlueprint>);
+
+type DesignSingleBlockState = {
+  kind: "single";
+  values: BlockFieldValues;
+};
+
+type DesignCollectionItem = {
+  id: string;
+  values: Record<string, string>;
+};
+
+type DesignCollectionBlockState = {
+  kind: "collection";
+  items: DesignCollectionItem[];
+  meta?: BlockFieldValues;
+};
+
+type DesignContentState = Record<DesignBlockId, DesignSingleBlockState | DesignCollectionBlockState>;
+
+type StoredDesignSingleBlock = {
+  kind: "single";
+  values?: BlockFieldValues;
+};
+
+type StoredDesignCollectionItem = {
+  id?: string;
+  values?: Record<string, string>;
+};
+
+type StoredDesignCollectionBlock = {
+  kind: "collection";
+  meta?: BlockFieldValues;
+  items?: StoredDesignCollectionItem[];
+};
+
+type StoredDesignBlock = StoredDesignSingleBlock | StoredDesignCollectionBlock;
+
+type StoredDesignContent = Partial<Record<DesignBlockId, StoredDesignBlock>>;
+
+const createDesignItemId = (() => {
+  let counter = 0;
+  return (prefix: string) => {
+    counter += 1;
+    return `${prefix}-${counter}`;
+  };
+})();
+
+const createCollectionItem = (blueprint: CollectionBlockBlueprint, seed?: CollectionDefault): DesignCollectionItem => {
+  const values = blueprint.itemFields.reduce<Record<string, string>>((acc, field) => {
+    acc[field.id] = seed?.[field.id] ?? "";
+    return acc;
+  }, {});
+  return {
+    id: createDesignItemId(blueprint.id),
+    values,
+  };
+};
+
+const createDefaultDesignContent = (): DesignContentState => {
+  const content = {} as DesignContentState;
+  DESIGN_BLOCKS.forEach((block) => {
+    if (block.kind === "single") {
+      const values = block.fields.reduce<BlockFieldValues>((acc, fieldId) => {
+        acc[fieldId] = block.defaults[fieldId] ?? "";
+        return acc;
+      }, {});
+      content[block.id] = {
+        kind: "single",
+        values,
+      };
+      return;
+    }
+
+    const collectionContent: DesignCollectionBlockState = {
+      kind: "collection",
+      meta: block.metaFields
+        ? block.metaFields.reduce<BlockFieldValues>((acc, fieldId) => {
+            acc[fieldId] = block.defaults.meta?.[fieldId] ?? "";
+            return acc;
+          }, {})
+        : undefined,
+      items: block.defaults.items.map((seed) => createCollectionItem(block, seed)),
+    };
+    content[block.id] = collectionContent;
+  });
+  return content;
+};
+
+const DESIGN_STORAGE_KEY = "admin.designContent";
+
+const sanitizeSingleState = (block: SingleBlockBlueprint, stored?: StoredDesignContent[keyof StoredDesignContent]): DesignSingleBlockState => {
+  const baseValues = block.fields.reduce<BlockFieldValues>((acc, fieldId) => {
+    acc[fieldId] = block.defaults[fieldId] ?? "";
+    return acc;
+  }, {});
+
+  if (stored?.kind === "single" && stored.values) {
+    block.fields.forEach((fieldId) => {
+      if (typeof stored.values?.[fieldId] === "string") {
+        baseValues[fieldId] = stored.values[fieldId];
+      }
+    });
+  }
+
+  return { kind: "single", values: baseValues };
+};
+
+const sanitizeCollectionState = (
+  block: CollectionBlockBlueprint,
+  stored?: StoredDesignContent[keyof StoredDesignContent],
+): DesignCollectionBlockState => {
+  const metaValues = block.metaFields
+    ? block.metaFields.reduce<BlockFieldValues>((acc, fieldId) => {
+        acc[fieldId] = block.defaults.meta?.[fieldId] ?? "";
+        return acc;
+      }, {})
+    : undefined;
+
+  if (metaValues && stored?.kind === "collection" && stored.meta) {
+    block.metaFields?.forEach((fieldId) => {
+      if (typeof stored.meta?.[fieldId] === "string") {
+        metaValues[fieldId] = stored.meta[fieldId];
+      }
+    });
+  }
+
+  const buildItem = (seed?: CollectionDefault, storedItem?: StoredDesignCollectionItem): DesignCollectionItem => {
+    const values = block.itemFields.reduce<Record<string, string>>((acc, field) => {
+      acc[field.id] = seed?.[field.id] ?? "";
+      return acc;
+    }, {});
+
+    if (storedItem?.values) {
+      const storedValues = storedItem.values;
+      block.itemFields.forEach((field) => {
+        const raw = storedValues[field.id];
+        if (typeof raw === "string") {
+          values[field.id] = raw;
+        }
+      });
+    }
+
+    return {
+      id: typeof storedItem?.id === "string" ? storedItem.id : createDesignItemId(block.id),
+      values,
+    };
+  };
+
+  const items: DesignCollectionItem[] = [];
+
+  if (stored?.kind === "collection" && Array.isArray(stored.items) && stored.items.length) {
+    stored.items.forEach((item) => {
+      if (item && typeof item === "object" && item.values) {
+        items.push(buildItem(undefined, item));
+      }
+    });
+  }
+
+  if (!items.length) {
+    block.defaults.items.forEach((seed) => items.push(buildItem(seed)));
+  }
+
+  return {
+    kind: "collection",
+    meta: metaValues,
+    items,
+  };
+};
+
+const hydrateDesignContent = (stored?: StoredDesignContent | null): DesignContentState => {
+  const content = createDefaultDesignContent();
+  DESIGN_BLOCKS.forEach((block) => {
+    const storedBlock = stored?.[block.id];
+    if (block.kind === "single") {
+      content[block.id] = sanitizeSingleState(block, storedBlock);
+    } else {
+      content[block.id] = sanitizeCollectionState(block, storedBlock);
+    }
+  });
+  return content;
+};
+
+const readStoredDesignContent = (): StoredDesignContent | null => {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(DESIGN_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as StoredDesignContent;
+    return parsed;
+  } catch (error) {
+    console.warn("No pudimos leer el diseño almacenado localmente.", error);
+    return null;
+  }
+};
+
+const serializeDesignContent = (state: DesignContentState): StoredDesignContent =>
+  Object.entries(state).reduce<StoredDesignContent>((acc, [blockId, value]) => {
+    if (!value) {
+      return acc;
+    }
+    if (value.kind === "single") {
+      acc[blockId as DesignBlockId] = {
+        kind: "single",
+        values: { ...value.values },
+      };
+    } else {
+      acc[blockId as DesignBlockId] = {
+        kind: "collection",
+        meta: value.meta ? { ...value.meta } : undefined,
+        items: value.items.map((item) => ({
+          id: item.id,
+          values: { ...item.values },
+        })),
+      };
+    }
+    return acc;
+  }, {} as StoredDesignContent);
+
+const persistDesignContent = (state: DesignContentState) => {
+  if (typeof window === "undefined") {
+    return;
+  }
+  const payload = serializeDesignContent(state);
+
+  try {
+    window.localStorage.setItem(DESIGN_STORAGE_KEY, JSON.stringify(payload));
+  } catch (error) {
+    console.warn("No pudimos persistir el contenido del constructor visual.", error);
+  }
+};
+
+type SingleEditorState = {
+  mode: "single";
+  scope: "block" | "collection-meta";
+  blockId: DesignBlockId;
+  fieldIds: BlockFieldId[];
+  values: BlockFieldValues;
+};
+
+type CollectionItemEditorState = {
+  mode: "collection-item";
+  blockId: DesignBlockId;
+  itemId: string;
+  values: Record<string, string>;
+};
+
+type BlockEditorState = SingleEditorState | CollectionItemEditorState;
+
+const BLOCK_CLASS_MAP: Record<DesignBlockId, string> = {
+  notice: publishStyles.designPreviewBlockNotice,
+  carousel: publishStyles.designPreviewBlockCarousel,
+  news: publishStyles.designPreviewBlockNews,
+  deals: publishStyles.designPreviewBlockDeals,
+  signup: publishStyles.designPreviewBlockSignup,
+  zone: publishStyles.designPreviewBlockZone,
+  "menu-hero": publishStyles.designPreviewBlockMenuHero,
+  "menu-skeleton": publishStyles.designPreviewBlockMenuSlider,
+  "menu-extras": publishStyles.designPreviewBlockMenuExtras,
+};
+
+const FIELD_LABELS: Record<BlockFieldId, string> = {
+  title: "Título principal",
+  body: "Descripción",
+  action: "Texto del botón",
+};
+
+const BLOCK_FIELD_LIMITS: Record<BlockFieldId, number> = {
+  title: FIELD_LIMITS.title,
+  body: FIELD_LIMITS.description,
+  action: FIELD_LIMITS.shortName,
+};
+
+const formatPreviewPrice = (value: string | undefined) => {
+  if (!value) return "$—";
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) {
+    return `$${value}`;
+  }
+  return `$${numeric.toLocaleString("es-AR")}`;
+};
+
+const parsePriceValue = (value: string | undefined) => {
+  if (!value) return null;
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+const getDiscountPercent = (current: number | null, original: number | null) => {
+  if (!current || !original || original <= current) {
+    return null;
+  }
+  return Math.round(((original - current) / original) * 100);
+};
+
+const DesignPreviewPhone = ({
+  page,
+  activeBlock,
+  selectedItemId,
+  content,
+  onSelect,
+  onEditBlock,
+  onEditItem,
+  onAddItem,
+  onRemoveItem,
+}: {
+  page: DesignPageId;
+  activeBlock: DesignBlockId;
+  selectedItemId: string | null;
+  content: DesignContentState;
+  onSelect: (block: DesignBlockId) => void;
+  onEditBlock: (block: DesignBlockId) => void;
+  onEditItem: (block: DesignBlockId, itemId: string) => void;
+  onAddItem: (block: DesignBlockId) => void;
+  onRemoveItem: (block: DesignBlockId, itemId: string) => void;
+}) => {
+  const blocks = PAGE_LAYOUTS[page];
+
+  const renderSingleBlock = (blockContent: DesignSingleBlockState, fields: BlockFieldId[]) => (
+    <div className={publishStyles.designPreviewSingle}>
+      {fields.includes("title") && (
+        <strong>{blockContent.values.title?.trim() || "Título pendiente"}</strong>
+      )}
+      {fields.includes("body") && blockContent.values.body && (
+        <p>{blockContent.values.body}</p>
+      )}
+      {fields.includes("action") && blockContent.values.action && (
+        <span className={publishStyles.designPreviewAction}>{blockContent.values.action}</span>
+      )}
+    </div>
+  );
+
+  const renderCollectionMeta = (meta?: BlockFieldValues) => {
+    if (!meta) return null;
+    return (
+      <header className={publishStyles.designPreviewCollectionMeta}>
+        {meta.title && <strong>{meta.title}</strong>}
+        {meta.body && <span>{meta.body}</span>}
+        {meta.action && <span className={publishStyles.designPreviewMetaAction}>{meta.action}</span>}
+      </header>
+    );
+  };
+
+  const renderCarousel = (blockId: DesignBlockId, blueprint: CollectionBlockBlueprint, blockContent: DesignCollectionBlockState) => (
+    <>
+      {renderCollectionMeta(blockContent.meta)}
+      <div className={publishStyles.designPreviewCarouselTrack}>
+        {blockContent.items.map((item) => (
+          <div
+            key={item.id}
+            role="button"
+            tabIndex={0}
+            className={`${publishStyles.designPreviewCarouselSlide}${
+              selectedItemId === item.id && activeBlock === blockId ? ` ${publishStyles.designPreviewItemActive}` : ""
+            }`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditItem(blockId, item.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onEditItem(blockId, item.id);
+              }
+            }}
+          >
+            {item.values.imageUrl ? (
+              <span className={publishStyles.designPreviewCarouselImage} style={{ backgroundImage: `url(${item.values.imageUrl})` }} />
+            ) : (
+              <span className={publishStyles.designPreviewImagePlaceholder}>Img</span>
+            )}
+            <strong>{item.values.headline || "Título"}</strong>
+            <small>{item.values.subhead || "Descripción"}</small>
+            <button
+              type="button"
+              className={publishStyles.designPreviewItemRemove}
+              aria-label="Eliminar slide"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRemoveItem(blockId, item.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {blockContent.items.length < blueprint.maxItems && (
+          <button
+            type="button"
+            className={publishStyles.designPreviewAddButton}
+            aria-label={`Agregar ${blueprint.itemLabel}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddItem(blockId);
+            }}
+          >
+            +
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  const renderDealsGrid = (blockId: DesignBlockId, blueprint: CollectionBlockBlueprint, blockContent: DesignCollectionBlockState) => (
+    <>
+      {renderCollectionMeta(blockContent.meta)}
+      <div className={publishStyles.designPreviewDealsGrid}>
+        {blockContent.items.map((item) => (
+          <div
+            key={item.id}
+            className={`${publishStyles.designPreviewDealCard}${
+              selectedItemId === item.id && activeBlock === blockId ? ` ${publishStyles.designPreviewItemActive}` : ""
+            }`}
+          >
+            <div
+              role="button"
+              tabIndex={0}
+              className={publishStyles.designPreviewCardButton}
+              onClick={(event) => {
+                event.stopPropagation();
+                onEditItem(blockId, item.id);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onEditItem(blockId, item.id);
+                }
+              }}
+            >
+              {item.values.imageUrl ? (
+                <span className={publishStyles.designPreviewDealImage} style={{ backgroundImage: `url(${item.values.imageUrl})` }} />
+              ) : (
+                <span className={publishStyles.designPreviewImagePlaceholder}>Img</span>
+              )}
+              <strong>{item.values.title || "Producto"}</strong>
+              <p>{item.values.description || "Descripción del producto"}</p>
+              <div className={publishStyles.designPreviewPriceRow}>
+                {parsePriceValue(item.values.compareAtPrice) &&
+                  parsePriceValue(item.values.price) &&
+                  parsePriceValue(item.values.compareAtPrice)! > parsePriceValue(item.values.price)! && (
+                    <span className={publishStyles.designPreviewPriceOriginal}>
+                      {formatPreviewPrice(item.values.compareAtPrice)}
+                    </span>
+                  )}
+                <span className={publishStyles.designPreviewDealPrice}>{formatPreviewPrice(item.values.price)}</span>
+                {(() => {
+                  const current = parsePriceValue(item.values.price);
+                  const original = parsePriceValue(item.values.compareAtPrice);
+                  const discountPercent = getDiscountPercent(current, original);
+                  if (!discountPercent) {
+                    return null;
+                  }
+                  return <span className={publishStyles.designPreviewDiscountChip}>{discountPercent}% OFF</span>;
+                })()}
+              </div>
+              {item.values.badge && <span className={publishStyles.designPreviewBadge}>{item.values.badge}</span>}
+            </div>
+            <button
+              type="button"
+              className={publishStyles.designPreviewItemRemove}
+              aria-label="Eliminar tarjeta"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRemoveItem(blockId, item.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {blockContent.items.length < blueprint.maxItems && (
+          <button
+            type="button"
+            className={`${publishStyles.designPreviewDealCard} ${publishStyles.designPreviewAddCard}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddItem(blockId);
+            }}
+          >
+            <span>+ Agregar {blueprint.itemLabel}</span>
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  const renderMenuCombos = (blockId: DesignBlockId, blueprint: CollectionBlockBlueprint, blockContent: DesignCollectionBlockState) => (
+    <>
+      {renderCollectionMeta(blockContent.meta)}
+      <div className={publishStyles.designPreviewMenuSlider}>
+        {blockContent.items.map((item) => (
+          <div
+            key={item.id}
+            role="button"
+            tabIndex={0}
+            className={`${publishStyles.designPreviewMenuSlide}${
+              selectedItemId === item.id && activeBlock === blockId ? ` ${publishStyles.designPreviewItemActive}` : ""
+            }`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditItem(blockId, item.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onEditItem(blockId, item.id);
+              }
+            }}
+          >
+            {item.values.imageUrl ? (
+              <span className={publishStyles.designPreviewMenuImage} style={{ backgroundImage: `url(${item.values.imageUrl})` }} />
+            ) : (
+              <span className={publishStyles.designPreviewImagePlaceholder}>Img</span>
+            )}
+            <strong>{item.values.title || "Combo"}</strong>
+            <p>{item.values.description || "Descripción del combo"}</p>
+            <div className={publishStyles.designPreviewMenuPriceRow}>
+              {parsePriceValue(item.values.compareAtPrice) &&
+                parsePriceValue(item.values.price) &&
+                parsePriceValue(item.values.compareAtPrice)! > parsePriceValue(item.values.price)! && (
+                  <span className={publishStyles.designPreviewPriceOriginal}>
+                    {formatPreviewPrice(item.values.compareAtPrice)}
+                  </span>
+                )}
+              <span className={publishStyles.designPreviewMenuPrice}>{formatPreviewPrice(item.values.price)}</span>
+              {(() => {
+                const current = parsePriceValue(item.values.price);
+                const original = parsePriceValue(item.values.compareAtPrice);
+                const discountPercent = getDiscountPercent(current, original);
+                if (!discountPercent) {
+                  return null;
+                }
+                return <span className={publishStyles.designPreviewDiscountChip}>{discountPercent}% OFF</span>;
+              })()}
+              {item.values.badge && <span className={publishStyles.designPreviewBadge}>{item.values.badge}</span>}
+            </div>
+            <button
+              type="button"
+              className={publishStyles.designPreviewItemRemove}
+              aria-label="Eliminar combo"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRemoveItem(blockId, item.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {blockContent.items.length < blueprint.maxItems && (
+          <button
+            type="button"
+            className={publishStyles.designPreviewAddButton}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddItem(blockId);
+            }}
+          >
+            +
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  const renderExtrasList = (blockId: DesignBlockId, blueprint: CollectionBlockBlueprint, blockContent: DesignCollectionBlockState) => (
+    <>
+      {renderCollectionMeta(blockContent.meta)}
+      <div className={publishStyles.designPreviewExtrasGrid}>
+        {blockContent.items.map((item) => (
+          <div
+            key={item.id}
+            role="button"
+            tabIndex={0}
+            className={`${publishStyles.designPreviewExtrasCard}${
+              selectedItemId === item.id && activeBlock === blockId ? ` ${publishStyles.designPreviewItemActive}` : ""
+            }`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditItem(blockId, item.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onEditItem(blockId, item.id);
+              }
+            }}
+          >
+            <span className={publishStyles.designPreviewExtrasThumb} aria-hidden>
+              {item.values.imageUrl ? (
+                <span style={{ backgroundImage: `url(${item.values.imageUrl})` }} />
+              ) : (
+                "Img"
+              )}
+            </span>
+            <strong>{item.values.title || "Extra"}</strong>
+            {item.values.description && <p>{item.values.description}</p>}
+            <div className={publishStyles.designPreviewExtrasPriceRow}>
+              <span className={publishStyles.designPreviewExtrasPrice}>{formatPreviewPrice(item.values.price)}</span>
+              <span className={publishStyles.designPreviewExtrasButton}>Agregar</span>
+            </div>
+            <button
+              type="button"
+              className={publishStyles.designPreviewItemRemove}
+              aria-label="Eliminar extra"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRemoveItem(blockId, item.id);
+              }}
+            >
+              ×
+            </button>
+          </div>
+        ))}
+        {blockContent.items.length < blueprint.maxItems && (
+          <button
+            type="button"
+            className={`${publishStyles.designPreviewExtrasCard} ${publishStyles.designPreviewAddCard}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              onAddItem(blockId);
+            }}
+          >
+            + {blueprint.itemLabel}
+          </button>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className={publishStyles.designPreviewPhone}>
+      <div className={publishStyles.designPreviewScreen}>
+        {blocks.map((blockId) => {
+          const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+          const blockContent = content[blockId];
+          if (!blueprint || !blockContent) {
+            return null;
+          }
+
+          const isActive = activeBlock === blockId;
+          const className = `${publishStyles.designPreviewBlock} ${BLOCK_CLASS_MAP[blockId] ?? ""} ${
+            isActive ? publishStyles.designPreviewBlockActive : ""
+          }`;
+
+          const handleClick = () => onSelect(blockId);
+
+          const activateBlock = () => onSelect(blockId);
+          return (
+            <div
+              key={blockId}
+              role="button"
+              tabIndex={0}
+              className={className}
+              onMouseDownCapture={activateBlock}
+              onTouchStartCapture={activateBlock}
+              onFocusCapture={activateBlock}
+              onClick={handleClick}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  handleClick();
+                }
+              }}
+              aria-label={`Seleccionar ${blueprint.label}`}
+            >
+              {blueprint.kind === "single" && blockContent.kind === "single"
+                ? renderSingleBlock(blockContent, blueprint.fields)
+                : null}
+
+              {blueprint.kind === "collection" && blockContent.kind === "collection" && (
+                <>
+                  {blockId === "carousel" && renderCarousel(blockId, blueprint, blockContent)}
+                  {blockId === "deals" && renderDealsGrid(blockId, blueprint, blockContent)}
+                  {blockId === "menu-skeleton" && renderMenuCombos(blockId, blueprint, blockContent)}
+                  {blockId === "menu-extras" && renderExtrasList(blockId, blueprint, blockContent)}
+                </>
+              )}
+
+              {blueprint.kind === "single" || blueprint.metaFields ? (
+                <button
+                  type="button"
+                  className={publishStyles.designPreviewEdit}
+                  aria-label="Editar bloque"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEditBlock(blockId);
+                  }}
+                >
+                  <Edit3 size={12} />
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 type OptimizedImage = {
   dataUrl: string;
@@ -415,7 +1384,7 @@ const optimizeImageFile = async (file: File): Promise<OptimizedImage> => {
   }
 
   if (blob.size > MAX_OPTIMIZED_IMAGE_SIZE) {
-    throw new Error("La imagen sigue siendo muy pesada después de optimizarla. Probá con otra o reducila un poco más.");
+    throw new Error("La imagen sigue siendo muy pesada después de optimizarla.");
   }
 
   const dataUrl = await readBlobAsDataURL(blob);
@@ -445,31 +1414,38 @@ export function AdminPublishSection() {
   const [categoryDraft, setCategoryDraft] = useState<MenuCategoryFormState>(createEmptyCategoryDraft());
   const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
   const [itemModalOpen, setItemModalOpen] = useState(false);
-  const [itemDraft, setItemDraft] = useState<MenuItemFormState>(createEmptyItemDraft("", "combos"));
+  const [itemDraft, setItemDraft] = useState<MenuItemFormState>(createEmptyItemDraft(""));
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [savingCategory, setSavingCategory] = useState(false);
   const [savingItem, setSavingItem] = useState(false);
   const [itemActionLoading, setItemActionLoading] = useState<string | null>(null);
+  const [categoryActionLoadingId, setCategoryActionLoadingId] = useState<string | null>(null);
   const [imageProcessing, setImageProcessing] = useState(false);
   const [imageInfo, setImageInfo] = useState<{ original: number; optimized: number; dimensions: string } | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedDesignBlock, setSelectedDesignBlock] = useState<DesignBlockId>("notice");
+  const [selectedPage, setSelectedPage] = useState<DesignPageId>("home");
+  const [selectedBlockItemId, setSelectedBlockItemId] = useState<string | null>(null);
+  const [designContent, setDesignContent] = useState<DesignContentState>(() =>
+    hydrateDesignContent(readStoredDesignContent() ?? null),
+  );
+  const [blockEditorState, setBlockEditorState] = useState<BlockEditorState | null>(null);
+  const blockImageInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [blockImageUploadingField, setBlockImageUploadingField] = useState<string | null>(null);
+  const [designFeedback, setDesignFeedback] = useState<string | null>(null);
+  const [designContentReady, setDesignContentReady] = useState(false);
+  const [designInitialLoading, setDesignInitialLoading] = useState(true);
+  const [designLoadError, setDesignLoadError] = useState<string | null>(null);
+  const [designSaving, setDesignSaving] = useState(false);
+  const [designSaveError, setDesignSaveError] = useState<string | null>(null);
+  const designSaveTimeout = useRef<number | null>(null);
+  const skipNextDesignSave = useRef(true);
+  const designContentRef = useRef(designContent);
+  const componentMountedRef = useRef(true);
 
   const titleMetrics = useMemo(() => getCharMetrics(itemDraft.name, FIELD_LIMITS.title), [itemDraft.name]);
-  const shortNameMetrics = useMemo(() => getCharMetrics(itemDraft.shortName, FIELD_LIMITS.shortName), [itemDraft.shortName]);
   const descriptionMetrics = useMemo(() => getCharMetrics(itemDraft.description, FIELD_LIMITS.description), [itemDraft.description]);
-  const badgeMetrics = useMemo(() => getCharMetrics(itemDraft.badgeLabel, FIELD_LIMITS.badge), [itemDraft.badgeLabel]);
-
-  const pricingPreview = useMemo(() => {
-    const base = Number(itemDraft.basePrice);
-    const original = Number(itemDraft.originalPrice);
-    if (!Number.isFinite(base) || base <= 0 || !Number.isFinite(original) || original <= base) {
-      return null;
-    }
-    const savings = original - base;
-    const percentage = Math.round((savings / original) * 100);
-    return { savings, percentage };
-  }, [itemDraft.basePrice, itemDraft.originalPrice]);
 
   useEffect(() => {
     if (!menuFeedback) {
@@ -478,6 +1454,35 @@ export function AdminPublishSection() {
     const timer = window.setTimeout(() => setMenuFeedback(null), 4000);
     return () => window.clearTimeout(timer);
   }, [menuFeedback]);
+
+  useEffect(() => {
+    if (!designFeedback) {
+      return;
+    }
+    const timer = window.setTimeout(() => setDesignFeedback(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [designFeedback]);
+
+  useEffect(() => {
+    designContentRef.current = designContent;
+  }, [designContent]);
+
+  useEffect(() => {
+    return () => {
+      componentMountedRef.current = false;
+      if (designSaveTimeout.current) {
+        window.clearTimeout(designSaveTimeout.current);
+      }
+    };
+  }, []);
+
+
+  useEffect(() => {
+    const block = DESIGN_BLOCKS.find((entry) => entry.id === selectedDesignBlock);
+    if (block && block.page !== selectedPage) {
+      setSelectedPage(block.page as DesignPageId);
+    }
+  }, [selectedDesignBlock, selectedPage]);
 
   useEffect(() => {
     const meta = itemDraft.metadata;
@@ -535,6 +1540,93 @@ export function AdminPublishSection() {
     [],
   );
 
+  const fetchDesignContent = useCallback(async () => {
+    setDesignInitialLoading(true);
+    try {
+      const document = await api.design.getVisualContent();
+      if (!componentMountedRef.current) {
+        return;
+      }
+      if (document?.data && typeof document.data === "object") {
+        const hydrated = hydrateDesignContent(document.data as StoredDesignContent);
+        setDesignContent(hydrated);
+        persistDesignContent(hydrated);
+      }
+      setDesignLoadError(null);
+    } catch (error) {
+      if (!componentMountedRef.current) {
+        return;
+      }
+      console.error(error);
+      const message = error instanceof Error ? error.message : "No pudimos cargar el contenido del constructor.";
+      setDesignLoadError(message);
+    } finally {
+      if (!componentMountedRef.current) {
+        return;
+      }
+      setDesignInitialLoading(false);
+      setDesignContentReady(true);
+      skipNextDesignSave.current = true;
+    }
+  }, []);
+
+  const pushDesignContent = useCallback(async () => {
+    try {
+      setDesignSaving(true);
+      await api.design.saveVisualContent({ data: serializeDesignContent(designContentRef.current) });
+      if (componentMountedRef.current) {
+        setDesignSaveError(null);
+      }
+    } catch (error) {
+      if (!componentMountedRef.current) {
+        return;
+      }
+      console.error(error);
+      const message = error instanceof Error ? error.message : "No pudimos guardar los cambios.";
+      setDesignSaveError(message);
+      throw error;
+    } finally {
+      if (componentMountedRef.current) {
+        setDesignSaving(false);
+      }
+    }
+  }, []);
+
+  const handleRetryDesignSave = useCallback(() => {
+    pushDesignContent().catch(() => undefined);
+  }, [pushDesignContent]);
+
+  const handleReloadDesignContent = useCallback(() => {
+    fetchDesignContent();
+  }, [fetchDesignContent]);
+
+  useEffect(() => {
+    fetchDesignContent();
+  }, [fetchDesignContent]);
+
+  useEffect(() => {
+    if (!designContentReady) {
+      return;
+    }
+    persistDesignContent(designContent);
+    if (skipNextDesignSave.current) {
+      skipNextDesignSave.current = false;
+      return;
+    }
+    if (designSaveTimeout.current) {
+      window.clearTimeout(designSaveTimeout.current);
+    }
+    designSaveTimeout.current = window.setTimeout(() => {
+      pushDesignContent().catch(() => undefined);
+    }, 800);
+    return () => {
+      if (designSaveTimeout.current) {
+        window.clearTimeout(designSaveTimeout.current);
+        designSaveTimeout.current = null;
+      }
+    };
+  }, [designContent, designContentReady, pushDesignContent]);
+
   useEffect(() => {
     if (!menuInitialized) {
       loadMenuCatalog("initial")
@@ -583,15 +1675,13 @@ export function AdminPublishSection() {
 
   const openCreateItem = () => {
     const categoryId = selectedCategoryId ?? menuCategories[0]?.id ?? "";
-    const category = menuCategories.find((candidate) => candidate.id === categoryId) ?? null;
-    setItemDraft(createEmptyItemDraft(categoryId, resolveMenuSection(category)));
+    setItemDraft(createEmptyItemDraft(categoryId));
     setEditingItemId(null);
     setItemModalOpen(true);
   };
 
   const openEditItem = (item: ApiMenuItem) => {
-    const category = menuCategories.find((candidate) => candidate.id === item.categoryId) ?? null;
-    setItemDraft(hydrateItemDraft(item, resolveMenuSection(category)));
+    setItemDraft(hydrateItemDraft(item));
     setEditingItemId(item.id);
     setItemModalOpen(true);
   };
@@ -601,8 +1691,7 @@ export function AdminPublishSection() {
     setEditingItemId(null);
     setItemDraft(() => {
       const fallbackCategoryId = selectedCategoryId ?? menuCategories[0]?.id ?? "";
-      const category = menuCategories.find((candidate) => candidate.id === fallbackCategoryId) ?? null;
-      return createEmptyItemDraft(fallbackCategoryId, resolveMenuSection(category));
+      return createEmptyItemDraft(fallbackCategoryId);
     });
     setImageProcessing(false);
     setImageInfo(null);
@@ -753,6 +1842,50 @@ export function AdminPublishSection() {
     }
   };
 
+  const handleRemoveCategory = async (category: ApiMenuCategory) => {
+    const confirmed = window.confirm(
+      `¿Eliminar la sección "${category.name}"? Sus productos dejarán de mostrarse en el menú.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setCategoryActionLoadingId(category.id);
+    try {
+      await api.menu.archiveCategory(category.id);
+      setMenuFeedback({ kind: "success", message: "Sección eliminada del catálogo." });
+      if (categoryModalOpen) {
+        closeCategoryModal();
+      }
+      await loadMenuCatalog("refresh");
+    } catch (error) {
+      console.error(error);
+      const message = error instanceof Error ? error.message : "No pudimos eliminar la sección.";
+      setMenuError(message);
+      setMenuFeedback({ kind: "error", message });
+    } finally {
+      setCategoryActionLoadingId(null);
+    }
+  };
+
+  const handleToggleCategoryVisibility = async (category: ApiMenuCategory) => {
+    setCategoryActionLoadingId(category.id);
+    try {
+      await api.menu.updateCategory(category.id, { isActive: !category.isActive });
+      setMenuFeedback({
+        kind: "success",
+        message: category.isActive ? "Sección ocultada para los clientes." : "Sección publicada nuevamente.",
+      });
+      await loadMenuCatalog("refresh");
+    } catch (error) {
+      console.error(error);
+      const message = error instanceof Error ? error.message : "No pudimos cambiar la visibilidad de la sección.";
+      setMenuFeedback({ kind: "error", message });
+    } finally {
+      setCategoryActionLoadingId(null);
+    }
+  };
+
   const handleItemSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     try {
@@ -798,7 +1931,8 @@ export function AdminPublishSection() {
         delete nextMetadata.audience;
       }
 
-      nextMetadata.section = itemDraft.section;
+      const nextCategory = menuCategories.find((category) => category.id === itemDraft.categoryId) ?? null;
+      nextMetadata.section = resolveMenuSection(nextCategory);
 
       const metadataPayload = Object.keys(nextMetadata).length > 0 ? nextMetadata : undefined;
 
@@ -876,19 +2010,6 @@ export function AdminPublishSection() {
     setItemActionLoading(item.id);
     try {
       await api.menu.removeItem(item.id, true);
-      setMenuCategories((prev) =>
-        prev
-          .map((category) =>
-            category.id === item.categoryId
-              ? { ...category, items: category.items.filter((candidate) => candidate.id !== item.id) }
-              : category,
-          )
-          .map((category) =>
-            category.items.length === 0
-              ? { ...category, items: [] }
-              : category,
-          ),
-      );
       setMenuFeedback({ kind: "success", message: "Producto eliminado del catálogo." });
       await loadMenuCatalog("refresh");
     } catch (error) {
@@ -967,11 +2088,9 @@ export function AdminPublishSection() {
     const hasDiscount = item.originalPrice != null && item.originalPrice > item.basePrice;
     const savingsValue = hasDiscount && item.originalPrice != null ? item.originalPrice - item.basePrice : 0;
     const savingsPercent =
-      hasDiscount && item.originalPrice
-        ? Math.round((savingsValue / item.originalPrice) * 100)
-        : 0;
+      hasDiscount && item.originalPrice ? Math.round((savingsValue / item.originalPrice) * 100) : 0;
     const itemAudience = resolveAudience(item);
-    const previewSection = resolveItemSection(item, menuCategories);
+    const previewSection = resolveItemVariant(item, menuCategories);
 
     if (previewSection === "extras") {
       return (
@@ -994,28 +2113,22 @@ export function AdminPublishSection() {
       );
     }
 
-    const priceContent = (
-      <span className="combo-card__price">
+    const priceElement = (
+      <div className="combo-card__price-block">
         {hasDiscount && item.originalPrice != null && (
           <span className="combo-card__price-original">{formatCurrency(item.originalPrice)}</span>
         )}
-        <span className="combo-card__price-current">{formatCurrency(item.basePrice)}</span>
+        <div className="combo-card__price-current-row">
+          <span className="combo-card__price-current">{formatCurrency(item.basePrice)}</span>
+          {hasDiscount && (
+            <span className="combo-card__discount-chip">{savingsPercent}% OFF</span>
+          )}
+        </div>
         {hasDiscount && (
           <span className="combo-card__savings" aria-hidden>
             Ahorra {formatCurrency(savingsValue)}
-            {savingsPercent >= 5 ? ` · ${savingsPercent}%` : ""}
           </span>
         )}
-      </span>
-    );
-
-    const renderPriceTag = (mode: "overlay" | "inline") => (
-      <div
-        className={`combo-card__price-tag ${
-          mode === "overlay" ? "combo-card__price-tag--overlay" : "combo-card__price-tag--inline"
-        }`}
-      >
-        {priceContent}
       </div>
     );
 
@@ -1036,7 +2149,8 @@ export function AdminPublishSection() {
             )}
             {itemAudience === "registered" && (
               <span className="combo-card__badge">
-                <span>Registrados</span>
+                <span>Exclusivo</span>
+                <span>registrados</span>
               </span>
             )}
             {itemAudience === "guest" && (
@@ -1047,30 +2161,512 @@ export function AdminPublishSection() {
           </div>
         </header>
         {hasImage ? (
-          <div className="combo-card__media-wrap" aria-hidden>
+          <div className="combo-card__media-wrap" aria-hidden="true">
             <div className="combo-card__media">
               <img src={item.imageUrl ?? ""} alt="" loading="lazy" />
             </div>
-            {renderPriceTag("overlay")}
           </div>
         ) : (
-          renderPriceTag("inline")
+          <div className="combo-card__spacer" aria-hidden="true" />
         )}
+        {priceElement}
         {item.description && <p className="combo-card__description">{item.description}</p>}
         <div className="combo-card__controls combo-card__controls--solo">
           <button className="btn-primary combo-card__button" type="button" disabled>
-            <span className="combo-card__btn-text">
-              <span>Vista</span>
-              <span>previa</span>
-            </span>
+            Vista previa
           </button>
         </div>
       </article>
     );
   };
 
+  const activeDesignBlock = BLOCK_BLUEPRINT_MAP[selectedDesignBlock];
+  const activeDesignContent = designContent[selectedDesignBlock];
+  const blocksForPage = DESIGN_BLOCKS.filter((block) => block.page === selectedPage);
+  const editingBlueprint = blockEditorState ? BLOCK_BLUEPRINT_MAP[blockEditorState.blockId] : null;
+  const editingCollectionBlueprint =
+    editingBlueprint && editingBlueprint.kind === "collection" ? editingBlueprint : null;
+  const editingCollectionState =
+    blockEditorState?.mode === "collection-item"
+      ? (() => {
+          const state = designContent[blockEditorState.blockId];
+          return state && state.kind === "collection" ? state : null;
+        })()
+      : null;
+  const editingPageLabel = editingBlueprint
+    ? DESIGN_PAGES.find((page) => page.id === editingBlueprint.page)?.label ?? ""
+    : "";
+  const editingItemIndex =
+    blockEditorState?.mode === "collection-item" && editingCollectionState
+      ? editingCollectionState.items.findIndex((item) => item.id === blockEditorState.itemId)
+      : -1;
+
+  const focusDesignBlock = (blockId: DesignBlockId, options?: { keepItem?: boolean }) => {
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    if (blueprint) {
+      setSelectedPage(blueprint.page);
+    }
+    setSelectedDesignBlock(blockId);
+    if (!options?.keepItem) {
+      setSelectedBlockItemId(null);
+    }
+  };
+
+  const handleSelectPage = (page: DesignPageId) => {
+    setSelectedPage(page);
+    const firstBlock = PAGE_LAYOUTS[page]?.[0];
+    if (firstBlock) {
+      focusDesignBlock(firstBlock);
+    }
+  };
+
+  const openSingleBlockEditor = (blockId: DesignBlockId, scope: "block" | "collection-meta") => {
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    const content = designContent[blockId];
+    if (!blueprint) {
+      return;
+    }
+
+    const fieldIds =
+      scope === "collection-meta"
+        ? (blueprint.kind === "collection" ? blueprint.metaFields ?? [] : [])
+        : blueprint.kind === "single"
+          ? blueprint.fields
+          : [];
+    if (!fieldIds.length) {
+      return;
+    }
+
+    const sourceValues =
+      scope === "collection-meta" && content?.kind === "collection"
+        ? content.meta ?? {}
+        : content?.kind === "single"
+          ? content.values
+          : {};
+
+    const values = fieldIds.reduce<BlockFieldValues>((acc, fieldId) => {
+      acc[fieldId] = sourceValues?.[fieldId] ?? "";
+      return acc;
+    }, {});
+
+    setBlockEditorState({
+      mode: "single",
+      scope,
+      blockId,
+      fieldIds,
+      values,
+    });
+  };
+
+  const openCollectionItemEditor = (blockId: DesignBlockId, itemId: string) => {
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    const content = designContent[blockId];
+    if (!blueprint || blueprint.kind !== "collection" || !content || content.kind !== "collection") {
+      return;
+    }
+    const item = content.items.find((entry) => entry.id === itemId);
+    if (!item) {
+      return;
+    }
+    setBlockEditorState({
+      mode: "collection-item",
+      blockId,
+      itemId,
+      values: { ...item.values },
+    });
+  };
+
+  const handleOpenBlockEditor = (blockId: DesignBlockId) => {
+    focusDesignBlock(blockId);
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    if (!blueprint) {
+      return;
+    }
+    if (blueprint.kind === "single") {
+      openSingleBlockEditor(blockId, "block");
+      return;
+    }
+    if (blueprint.metaFields && blueprint.metaFields.length > 0) {
+      openSingleBlockEditor(blockId, "collection-meta");
+      return;
+    }
+    const content = designContent[blockId];
+    if (content.kind === "collection" && content.items[0]) {
+      openCollectionItemEditor(blockId, content.items[0].id);
+    }
+  };
+
+  const handleRequestEditItem = (blockId: DesignBlockId, itemId: string) => {
+    focusDesignBlock(blockId, { keepItem: true });
+    setSelectedBlockItemId(itemId);
+    openCollectionItemEditor(blockId, itemId);
+  };
+
+  const handleCloseBlockEditor = () => {
+    setBlockEditorState(null);
+  };
+
+  const handleBlockFieldChange = (field: string, value: string) => {
+    setBlockEditorState((prev) => {
+      if (!prev) {
+        return prev;
+      }
+      if (prev.mode === "single") {
+        return {
+          ...prev,
+          values: {
+            ...prev.values,
+            [field as BlockFieldId]: value,
+          },
+        };
+      }
+      return {
+        ...prev,
+        values: {
+          ...prev.values,
+          [field]: value,
+        },
+      };
+    });
+  };
+
+  const handleAddBlockItem = (blockId: DesignBlockId) => {
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    const content = designContent[blockId];
+    if (!blueprint || blueprint.kind !== "collection" || !content || content.kind !== "collection") {
+      return;
+    }
+    if (content.items.length >= blueprint.maxItems) {
+      setDesignFeedback(`Máximo ${blueprint.maxItems} ${blueprint.itemLabel.toLowerCase()}s en esta sección.`);
+      return;
+    }
+    const newItem = createCollectionItem(blueprint);
+    setDesignContent((prev) => {
+      const state = prev[blockId];
+      if (!state || state.kind !== "collection") {
+        return prev;
+      }
+      return {
+        ...prev,
+        [blockId]: {
+          ...state,
+          items: [...state.items, newItem],
+        },
+      };
+    });
+    focusDesignBlock(blockId, { keepItem: true });
+    setSelectedBlockItemId(newItem.id);
+    setBlockEditorState({
+      mode: "collection-item",
+      blockId,
+      itemId: newItem.id,
+      values: { ...newItem.values },
+    });
+    setDesignFeedback(`${blueprint.itemLabel} agregado.`);
+  };
+
+  const handleBlockImageFile = async (fieldId: string, file: File | null) => {
+    if (!file || !blockEditorState) {
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      setDesignFeedback("Seleccioná un archivo de imagen (JPG, PNG, WebP).");
+      return;
+    }
+    try {
+      setBlockImageUploadingField(fieldId);
+      const optimized = await optimizeImageFile(file);
+      handleBlockFieldChange(fieldId, optimized.dataUrl);
+      setDesignFeedback("Imagen optimizada para el wireframe.");
+    } catch (error) {
+      console.error(error);
+      setDesignFeedback("No pudimos procesar la imagen seleccionada.");
+    } finally {
+      setBlockImageUploadingField((current) => (current === fieldId ? null : current));
+    }
+  };
+
+  const handleRemoveBlockItem = (blockId: DesignBlockId, itemId: string) => {
+    const blueprint = BLOCK_BLUEPRINT_MAP[blockId];
+    const content = designContent[blockId];
+    if (!blueprint || blueprint.kind !== "collection" || !content || content.kind !== "collection") {
+      return;
+    }
+    if (content.items.length <= blueprint.minItems) {
+      setDesignFeedback(`Necesitás al menos ${blueprint.minItems} ${blueprint.itemLabel.toLowerCase()}s activos.`);
+      return;
+    }
+    setDesignContent((prev) => {
+      const state = prev[blockId];
+      if (!state || state.kind !== "collection") {
+        return prev;
+      }
+      return {
+        ...prev,
+        [blockId]: {
+          ...state,
+          items: state.items.filter((item) => item.id !== itemId),
+        },
+      };
+    });
+    if (selectedBlockItemId === itemId) {
+      setSelectedBlockItemId(null);
+    }
+    if (
+      blockEditorState?.mode === "collection-item" &&
+      blockEditorState.blockId === blockId &&
+      blockEditorState.itemId === itemId
+    ) {
+      setBlockEditorState(null);
+    }
+  };
+
+  const handleSaveBlock = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!blockEditorState) {
+      return;
+    }
+
+    if (blockEditorState.mode === "single") {
+      const trimmedValues = blockEditorState.fieldIds.reduce<BlockFieldValues>((acc, fieldId) => {
+        const rawValue = blockEditorState.values[fieldId] ?? "";
+        acc[fieldId] = rawValue.trim();
+        return acc;
+      }, {});
+
+      setDesignContent((current) => {
+        const previous = current[blockEditorState.blockId];
+        if (blockEditorState.scope === "collection-meta" && previous?.kind === "collection") {
+          return {
+            ...current,
+            [blockEditorState.blockId]: {
+              ...previous,
+              meta: trimmedValues,
+            },
+          };
+        }
+        return {
+          ...current,
+          [blockEditorState.blockId]: {
+            kind: "single",
+            values: trimmedValues,
+          },
+        };
+      });
+    } else {
+      const trimmedValues = Object.entries(blockEditorState.values).reduce<Record<string, string>>((acc, [key, rawValue]) => {
+        acc[key] = rawValue?.trim?.() ?? "";
+        return acc;
+      }, {});
+
+      setDesignContent((current) => {
+        const previous = current[blockEditorState.blockId];
+        if (!previous || previous.kind !== "collection") {
+          return current;
+        }
+        return {
+          ...current,
+          [blockEditorState.blockId]: {
+            ...previous,
+            items: previous.items.map((item) =>
+              item.id === blockEditorState.itemId ? { ...item, values: trimmedValues } : item,
+            ),
+          },
+        };
+      });
+    }
+
+    setDesignFeedback("Cambios guardados localmente.");
+    setBlockEditorState(null);
+  };
+
   return (
     <>
+      <section className={publishStyles.designBuilder}>
+        <div className={publishStyles.designBuilderPreview}>
+          <div className={publishStyles.designPageTabs}>
+            {DESIGN_PAGES.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                className={`${publishStyles.designPageTab}${selectedPage === page.id ? ` ${publishStyles.designPageTabActive}` : ""}`}
+                onClick={() => handleSelectPage(page.id)}
+              >
+                {page.label}
+              </button>
+            ))}
+          </div>
+          <p className={publishStyles.designPreviewHint}>Deslizá horizontalmente para ver las otras páginas</p>
+          <div className={publishStyles.designPreviewTrack}>
+            {DESIGN_PAGES.map((page) => (
+              <div
+                key={`preview-${page.id}`}
+                className={`${publishStyles.designPreviewPhoneWrapper}${selectedPage === page.id ? ` ${publishStyles.designPreviewPhoneWrapperActive}` : ""}`}
+                onClick={() => handleSelectPage(page.id)}
+                role="group"
+                aria-label={`Wireframe ${page.label}`}
+              >
+                <DesignPreviewPhone
+                  page={page.id}
+                  activeBlock={selectedDesignBlock}
+                  selectedItemId={selectedBlockItemId}
+                  content={designContent}
+                  onSelect={focusDesignBlock}
+                  onEditBlock={handleOpenBlockEditor}
+                  onEditItem={handleRequestEditItem}
+                  onAddItem={handleAddBlockItem}
+                  onRemoveItem={handleRemoveBlockItem}
+                />
+                <span className={publishStyles.designPreviewPageLabel}>{page.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={publishStyles.designBuilderPanel}>
+          <header className={publishStyles.designBuilderHeader}>
+            <div>
+              <h3>Constructor visual</h3>
+              <p>Seleccioná un bloque para editar su contenido visual.</p>
+            </div>
+            <span className={publishStyles.designBuilderBadge}>Beta</span>
+          </header>
+          {(designInitialLoading || designLoadError || designSaving || designSaveError) && (
+            <div className={publishStyles.designBuilderStatus}>
+              {designInitialLoading && <span>Cargando contenido remoto…</span>}
+              {designLoadError && (
+                <span>
+                  {designLoadError}
+                  <button
+                    type="button"
+                    className="chip-action chip-action--neutral"
+                    onClick={handleReloadDesignContent}
+                  >
+                    Reintentar
+                  </button>
+                </span>
+              )}
+              {designSaving && <span>Guardando cambios…</span>}
+              {designSaveError && (
+                <span className={publishStyles.designBuilderFeedbackError}>
+                  {designSaveError}
+                  <button
+                    type="button"
+                    className="chip-action chip-action--neutral"
+                    onClick={handleRetryDesignSave}
+                  >
+                    Reintentar
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          <div className={publishStyles.designBlockList}>
+            {blocksForPage.map((block) => (
+              <div key={block.id} className={publishStyles.designBlockRow}>
+                <button
+                  type="button"
+                  className={`${publishStyles.designBlockButton}${
+                    selectedDesignBlock === block.id ? ` ${publishStyles.designBlockButtonActive}` : ""
+                  }`}
+                  onClick={() => focusDesignBlock(block.id)}
+                >
+                  <strong>{block.label}</strong>
+                  <small>{block.helper}</small>
+                </button>
+                <button
+                  type="button"
+                  className={publishStyles.designBlockEdit}
+                  aria-label={`Editar ${block.label}`}
+                  onClick={() => handleOpenBlockEditor(block.id)}
+                >
+                  <Edit3 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className={publishStyles.designBuilderForm}>
+            <h4>
+              {activeDesignBlock?.label ?? "Bloque"}
+              <small> · {DESIGN_PAGES.find((page) => page.id === selectedPage)?.label ?? ""}</small>
+            </h4>
+            <p>{activeDesignBlock?.helper}</p>
+            {activeDesignBlock && activeDesignContent && (
+              <div className={publishStyles.designBuilderFields}>
+                {activeDesignBlock.kind === "single" && activeDesignContent.kind === "single" ? (
+                  <>
+                    <div className={publishStyles.designBuilderSummary}>
+                      {activeDesignBlock.fields.map((fieldId) => (
+                        <div key={fieldId} className={publishStyles.designBuilderSummaryRow}>
+                          <span>{FIELD_LABELS[fieldId]}</span>
+                          <strong>{activeDesignContent.values[fieldId] || "Sin definir"}</strong>
+                        </div>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-primary btn-pill"
+                      onClick={() => openSingleBlockEditor(selectedDesignBlock, "block")}
+                    >
+                      Editar contenido
+                    </button>
+                  </>
+                ) : activeDesignBlock.kind === "collection" && activeDesignContent.kind === "collection" ? (
+                  <>
+                    {activeDesignBlock.metaFields && activeDesignBlock.metaFields.length > 0 && (
+                      <div className={publishStyles.designBuilderSummary}>
+                        <div className={publishStyles.designBuilderSummaryHeader}>
+                          <span>Encabezado</span>
+                          <button
+                            type="button"
+                            className="chip-action chip-action--neutral"
+                            onClick={() => openSingleBlockEditor(selectedDesignBlock, "collection-meta")}
+                          >
+                            Editar
+                          </button>
+                        </div>
+                        {activeDesignBlock.metaFields.map((fieldId) => (
+                          <div key={fieldId} className={publishStyles.designBuilderSummaryRow}>
+                            <span>{FIELD_LABELS[fieldId]}</span>
+                            <strong>{activeDesignContent.meta?.[fieldId] || "Sin definir"}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <p className={publishStyles.designBuilderHint}>
+                      {activeDesignContent.items.length} {activeDesignBlock.itemLabel.toLowerCase()}
+                      {activeDesignContent.items.length === 1 ? "" : "s"} configurados.
+                    </p>
+                    <div className={publishStyles.designBuilderFormActions}>
+                      {activeDesignContent.items[0] && (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-pill"
+                          onClick={() => handleRequestEditItem(selectedDesignBlock, activeDesignContent.items[0].id)}
+                        >
+                          Editar {activeDesignBlock.itemLabel.toLowerCase()}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-primary btn-pill"
+                        onClick={() => handleAddBlockItem(selectedDesignBlock)}
+                        disabled={
+                          activeDesignBlock.kind === "collection" &&
+                          activeDesignContent.items.length >= activeDesignBlock.maxItems
+                        }
+                      >
+                        Agregar {activeDesignBlock.itemLabel.toLowerCase()}
+                      </button>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+            )}
+            {designFeedback && <p className={publishStyles.designBuilderFeedback}>{designFeedback}</p>}
+          </div>
+        </div>
+      </section>
+
       <section className={publishStyles.publishWorkspace}>
         <aside className={publishStyles.publishSidebar}>
           <div className={publishStyles.publishSidebarHeader}>
@@ -1122,12 +2718,32 @@ export function AdminPublishSection() {
                   Nueva sección
                 </button>
                 {currentCategory && (
+                  <button type="button" className="btn-ghost btn-pill" onClick={() => openEditCategory(currentCategory)}>
+                    Editar sección
+                  </button>
+                )}
+                {currentCategory && (
                   <button
                     type="button"
-                    className="btn-ghost btn-pill"
-                    onClick={() => openEditCategory(currentCategory)}
+                    className={`btn-ghost btn-pill ${publishStyles.publishDangerButton}`}
+                    onClick={() => handleRemoveCategory(currentCategory)}
+                    disabled={categoryActionLoadingId === currentCategory.id}
                   >
-                    Editar sección
+                    {categoryActionLoadingId === currentCategory.id ? "Eliminando…" : "Eliminar sección"}
+                  </button>
+                )}
+                {currentCategory && (
+                  <button
+                    type="button"
+                    className="chip-action chip-action--neutral"
+                    onClick={() => handleToggleCategoryVisibility(currentCategory)}
+                    disabled={categoryActionLoadingId === currentCategory.id}
+                  >
+                    {categoryActionLoadingId === currentCategory.id
+                      ? "Actualizando…"
+                      : currentCategory.isActive
+                      ? "Ocultar"
+                      : "Publicar"}
                   </button>
                 )}
               </div>
@@ -1147,7 +2763,7 @@ export function AdminPublishSection() {
                 type="button"
                 className="btn-primary btn-pill"
                 onClick={openCreateItem}
-                disabled={menuCategories.length === 0}
+                disabled={!menuCategories.length}
               >
                 Nuevo producto
               </button>
@@ -1173,12 +2789,8 @@ export function AdminPublishSection() {
             itemsSkeleton
           ) : !currentCategory ? (
             <div className={publishStyles.publishEmpty}>
-              <p>No hay productos publicados todavía.</p>
-              <button
-                type="button"
-                className="btn-primary btn-pill"
-                onClick={openCreateCategory}
-              >
+              <p>No hay secciones activas.</p>
+              <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
                 Crear primera sección
               </button>
             </div>
@@ -1208,61 +2820,61 @@ export function AdminPublishSection() {
                     const itemAudience = resolveAudience(item);
                     return (
                       <div key={item.id} className={publishStyles.publishCard}>
-                      <div className={publishStyles.publishCardPreview}>{renderItemPreview(item)}</div>
-                      <div className={publishStyles.publishCardMeta}>
-                        <span>{item.isVisible ? "Visible en el menú" : "Oculto para clientes"}</span>
-                        <span>Bloque: {MENU_SECTION_LABELS[resolveItemSection(item, menuCategories)]}</span>
-                        {item.requiresSide && <span>Requiere que el cliente elija guarnición</span>}
-                        {!item.isShareable && <span>Uso exclusivo (no compartible)</span>}
-                        {itemAudience === "registered" && <span>Solo registrados</span>}
-                        {itemAudience === "guest" && <span>Solo invitados</span>}
-                        {item.options.length > 0 && (
-                          <div className={publishStyles.publishCardOptions}>
-                            <strong>Opciones:</strong>
-                            {item.options.map((option) => (
-                              <span key={`${item.id}-${option.label}`}>
-                                {option.label}
-                                {option.priceModifier != null && option.priceModifier > 0
-                                  ? ` · +${formatCurrency(option.priceModifier)}`
-                                  : ""}
-                                {option.isDefault ? " · incluida" : ""}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <div className={publishStyles.publishCardActions}>
-                        <button
-                          type="button"
-                          className="chip-action chip-action--neutral"
-                          onClick={() => openEditItem(item)}
-                        >
-                          Editar
-                        </button>
-                        <div className={publishStyles.publishOptionActions}>
+                        <div className={publishStyles.publishCardPreview}>{renderItemPreview(item)}</div>
+                        <div className={publishStyles.publishCardMeta}>
+                          <span>{item.isVisible ? "Visible en el menú" : "Oculto para clientes"}</span>
+                          <span>Formato: {MENU_VARIANT_LABELS[resolveItemVariant(item, menuCategories)]}</span>
+                          {item.requiresSide && <span>Requiere que el cliente elija guarnición</span>}
+                          {!item.isShareable && <span>Uso exclusivo (no compartible)</span>}
+                          {itemAudience === "registered" && <span>Solo registrados</span>}
+                          {itemAudience === "guest" && <span>Solo invitados</span>}
+                          {item.options.length > 0 && (
+                            <div className={publishStyles.publishCardOptions}>
+                              <strong>Opciones:</strong>
+                              {item.options.map((option) => (
+                                <span key={`${item.id}-${option.label}`}>
+                                  {option.label}
+                                  {option.priceModifier != null && option.priceModifier > 0
+                                    ? ` · +${formatCurrency(option.priceModifier)}`
+                                    : ""}
+                                  {option.isDefault ? " · incluida" : ""}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className={publishStyles.publishCardActions}>
                           <button
                             type="button"
                             className="chip-action chip-action--neutral"
-                            onClick={() => handleToggleItemVisibility(item)}
-                            disabled={itemActionLoading === item.id}
+                            onClick={() => openEditItem(item)}
                           >
-                            {itemActionLoading === item.id
-                              ? "Guardando…"
-                              : item.isVisible
-                              ? "Ocultar"
-                              : "Publicar"}
+                            Editar
                           </button>
-                          <button
-                            type="button"
-                            className="chip-action chip-action--danger"
-                            onClick={() => handleRemoveItem(item)}
-                            disabled={itemActionLoading === item.id}
-                          >
-                            Eliminar
-                          </button>
+                          <div className={publishStyles.publishOptionActions}>
+                            <button
+                              type="button"
+                              className="chip-action chip-action--neutral"
+                              onClick={() => handleToggleItemVisibility(item)}
+                              disabled={itemActionLoading === item.id}
+                            >
+                              {itemActionLoading === item.id
+                                ? "Guardando…"
+                                : item.isVisible
+                                ? "Ocultar"
+                                : "Publicar"}
+                            </button>
+                            <button
+                              type="button"
+                              className="chip-action chip-action--danger"
+                              onClick={() => handleRemoveItem(item)}
+                              disabled={itemActionLoading === item.id}
+                            >
+                              Eliminar
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    </div>
                     );
                   })}
                 </div>
@@ -1271,6 +2883,192 @@ export function AdminPublishSection() {
           )}
         </div>
       </section>
+
+      {blockEditorState && (
+        <div className="admin-modal" role="dialog" aria-modal="true">
+          <div className="admin-modal__box admin-modal__box--builder">
+            <header className="admin-modal__header">
+              <div>
+                <h3>
+                  {editingBlueprint?.label ?? "Bloque"}
+                  <small>
+                    {" "}
+                    ·{" "}
+                    {blockEditorState.mode === "collection-item"
+                      ? `${editingCollectionBlueprint?.itemLabel ?? "Item"}${
+                          editingItemIndex >= 0 ? ` #${editingItemIndex + 1}` : ""
+                        }`
+                      : blockEditorState.scope === "collection-meta"
+                        ? "Encabezado"
+                        : "Contenido"}
+                    {" "}
+                    · {editingPageLabel}
+                  </small>
+                </h3>
+                <p>
+                  {blockEditorState.mode === "collection-item"
+                    ? "Actualizá esta tarjeta para ver los cambios en el wireframe."
+                    : blockEditorState.scope === "collection-meta"
+                      ? "Editá los textos del encabezado que acompaña al bloque."
+                      : "Modificá el copy principal del bloque."}
+                </p>
+              </div>
+              <button type="button" className="admin-modal__close" onClick={handleCloseBlockEditor} aria-label="Cerrar">
+                ×
+              </button>
+            </header>
+            <form className="admin-modal__body" onSubmit={handleSaveBlock}>
+              {blockEditorState.mode === "single" &&
+                blockEditorState.fieldIds.map((fieldId) => {
+                  const value = blockEditorState.values[fieldId] ?? "";
+                  const limit = BLOCK_FIELD_LIMITS[fieldId];
+                  const metrics = getCharMetrics(value, limit);
+                  return (
+                    <label key={fieldId} className={publishStyles.designBuilderFieldEdit}>
+                      <span>
+                        {FIELD_LABELS[fieldId]}
+                        <small>
+                          {" "}
+                          {metrics.remaining}
+                          {" "}caracteres disponibles
+                        </small>
+                      </span>
+                      {fieldId === "body" ? (
+                        <textarea
+                          rows={4}
+                          value={value}
+                          maxLength={limit}
+                          onChange={(event) => handleBlockFieldChange(fieldId, event.target.value)}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          value={value}
+                          maxLength={limit}
+                          onChange={(event) => handleBlockFieldChange(fieldId, event.target.value)}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              {blockEditorState.mode === "collection-item" &&
+                editingCollectionBlueprint &&
+                editingCollectionBlueprint.itemFields.map((field) => {
+                  const value = blockEditorState.values[field.id] ?? "";
+                  const limit = field.maxLength ?? FIELD_LIMITS.description;
+                  const metrics = field.kind === "text" || field.kind === "textarea" || field.kind === "badge"
+                    ? getCharMetrics(value, limit)
+                    : null;
+
+                  if (field.kind === "image") {
+                    return (
+                      <label key={field.id} className={publishStyles.designBuilderFieldEdit}>
+                        <span>{field.label}</span>
+                        <div className={publishStyles.designBuilderImageControls}>
+                          <input
+                            type="url"
+                            value={value}
+                            placeholder={field.placeholder}
+                            onChange={(event) => handleBlockFieldChange(field.id, event.target.value)}
+                          />
+                          <div className={publishStyles.designBuilderImageButtons}>
+                            <input
+                              ref={(node) => {
+                                if (node) {
+                                  blockImageInputRefs.current[field.id] = node;
+                                }
+                              }}
+                              type="file"
+                              accept="image/*"
+                              className={publishStyles.designBuilderImageInput}
+                              onChange={(event) => {
+                                const file = event.target.files?.[0] ?? null;
+                                handleBlockImageFile(field.id, file);
+                                event.target.value = "";
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className={publishStyles.designBuilderImageButton}
+                              onClick={() => blockImageInputRefs.current[field.id]?.click()}
+                            >
+                              <Camera size={16} />
+                              {blockImageUploadingField === field.id ? "Procesando…" : "Tomar / subir"}
+                            </button>
+                            {value && (
+                              <button
+                                type="button"
+                                className="chip-action chip-action--neutral"
+                                onClick={() => handleBlockFieldChange(field.id, "")}
+                              >
+                                Quitar
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        {value && (
+                          <div className={publishStyles.designBuilderImagePreview}>
+                            <img src={value} alt={field.label} />
+                          </div>
+                        )}
+                      </label>
+                    );
+                  }
+
+                  return (
+                    <label key={field.id} className={publishStyles.designBuilderFieldEdit}>
+                      <span>
+                        {field.label}
+                        {metrics && (
+                          <small>
+                            {" "}
+                            {metrics.remaining}
+                            {" "}caracteres disponibles
+                          </small>
+                        )}
+                      </span>
+                      {field.kind === "textarea" ? (
+                        <textarea
+                          rows={4}
+                          value={value}
+                          maxLength={limit}
+                          onChange={(event) => handleBlockFieldChange(field.id, event.target.value)}
+                        />
+                      ) : field.kind === "price" ? (
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={value}
+                          onChange={(event) => handleBlockFieldChange(field.id, event.target.value)}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          value={value}
+                          maxLength={limit}
+                          placeholder={field.placeholder}
+                          onChange={(event) => handleBlockFieldChange(field.id, event.target.value)}
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              <div className="admin-modal__actions">
+                <button type="button" className="btn-ghost" onClick={handleCloseBlockEditor}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-primary">
+                  Guardar
+                </button>
+              </div>
+              <p className={publishStyles.designBuilderHint}>
+                Los cambios se almacenan en esta sesión. Próximamente se publicarán directamente en el home/menú.
+              </p>
+            </form>
+          </div>
+        </div>
+      )}
 
       {categoryModalOpen && (
         <div className="admin-modal" role="dialog" aria-modal="true">
@@ -1302,13 +3100,14 @@ export function AdminPublishSection() {
                   />
                 </label>
                 <label>
-                  <span>Descripción corta</span>
-                  <textarea
+                  <span>Subtítulo (opcional)</span>
+                  <input
+                    type="text"
                     value={categoryDraft.description}
                     onChange={(event) =>
                       setCategoryDraft((prev) => ({ ...prev, description: event.target.value }))
                     }
-                    maxLength={160}
+                    maxLength={120}
                   />
                 </label>
                 <label>
@@ -1397,11 +3196,9 @@ export function AdminPublishSection() {
                       value={itemDraft.categoryId}
                       onChange={(event) => {
                         const nextCategoryId = event.target.value;
-                        const nextCategory = menuCategories.find((category) => category.id === nextCategoryId) ?? null;
                         setItemDraft((prev) => ({
                           ...prev,
                           categoryId: nextCategoryId,
-                          section: resolveMenuSection(nextCategory),
                         }));
                       }}
                       required
@@ -1413,27 +3210,6 @@ export function AdminPublishSection() {
                         </option>
                       ))}
                     </select>
-                  </label>
-                  <label className={publishStyles.publishField}>
-                    <div className={publishStyles.publishFieldHeader}>
-                      <span>Bloque del menú *</span>
-                    </div>
-                    <select
-                      value={itemDraft.section}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, section: event.target.value as MenuSection }))
-                      }
-                      required
-                    >
-                      {MENU_SECTION_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                    <small className={publishStyles.publishFieldNote}>
-                      Elegí dónde aparece en la web pública (carrusel de combos, individuales o extras).
-                    </small>
                   </label>
                   <label className={publishStyles.publishField}>
                     <div className={publishStyles.publishFieldHeader}>
@@ -1454,24 +3230,6 @@ export function AdminPublishSection() {
                   </label>
                   <label className={publishStyles.publishField}>
                     <div className={publishStyles.publishFieldHeader}>
-                      <span>Nombre corto</span>
-                      <span
-                        className={`${publishStyles.publishCounter} ${shortNameMetrics.isWarning ? publishStyles.publishCounterWarning : ""}`}
-                      >
-                        {shortNameMetrics.length}/{FIELD_LIMITS.shortName}
-                      </span>
-                    </div>
-                    <input
-                      type="text"
-                      value={itemDraft.shortName}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, shortName: event.target.value }))
-                      }
-                      maxLength={FIELD_LIMITS.shortName}
-                    />
-                  </label>
-                  <label className={`${publishStyles.publishField} ${publishStyles.publishFieldSpan}`}>
-                    <div className={publishStyles.publishFieldHeader}>
                       <span>Descripción</span>
                       <span
                         className={`${publishStyles.publishCounter} ${descriptionMetrics.isWarning ? publishStyles.publishCounterWarning : ""}`}
@@ -1488,42 +3246,30 @@ export function AdminPublishSection() {
                       maxLength={FIELD_LIMITS.description}
                     />
                   </label>
-                </div>
-                <div className={publishStyles.publishAudienceGroup} role="radiogroup" aria-label="Audiencia">
-                  {AUDIENCE_OPTIONS.map((option) => {
-                    const isActive = itemDraft.audience === option.value;
-                    return (
-                      <label
-                        key={option.value}
-                        className={`${publishStyles.publishAudienceOption} ${isActive ? publishStyles.publishAudienceOptionActive : ""}`}
-                      >
-                        <input
-                          type="radio"
-                          name="audience"
-                          value={option.value}
-                          checked={isActive}
-                          onChange={() => setItemDraft((prev) => ({ ...prev, audience: option.value }))}
-                        />
-                        <div>
-                          <strong>{option.label}</strong>
-                          <small>{option.description}</small>
-                          {option.helper && <em>{option.helper}</em>}
-                        </div>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className={publishStyles.publishSection}>
-                <header className={publishStyles.publishSectionHeading}>
-                  <div>
-                    <h4>Aspecto visual</h4>
-                    <p>Sumá imagen y distintivos para destacar la card.</p>
-                  </div>
-                </header>
-                <div className={publishStyles.publishFormGrid}>
-                  <label className={`${publishStyles.publishField} ${publishStyles.publishFieldSpan}`}>
+                  <label className={publishStyles.publishField}>
+                    <div className={publishStyles.publishFieldHeader}>
+                      <span>Precio base *</span>
+                    </div>
+                    <input
+                      type="number"
+                      value={itemDraft.basePrice}
+                      onChange={(event) => setItemDraft((prev) => ({ ...prev, basePrice: event.target.value }))}
+                      required
+                    />
+                  </label>
+                  <label className={publishStyles.publishField}>
+                    <div className={publishStyles.publishFieldHeader}>
+                      <span>Precio original</span>
+                    </div>
+                    <input
+                      type="number"
+                      value={itemDraft.originalPrice}
+                      onChange={(event) =>
+                        setItemDraft((prev) => ({ ...prev, originalPrice: event.target.value }))
+                      }
+                    />
+                  </label>
+                  <label className={publishStyles.publishField}>
                     <div className={publishStyles.publishFieldHeader}>
                       <span>Imagen (URL o archivo)</span>
                     </div>
@@ -1534,80 +3280,56 @@ export function AdminPublishSection() {
                         onChange={(event) => {
                           const nextValue = event.target.value;
                           setItemDraft((prev) => ({ ...prev, imageUrl: nextValue }));
-                          if (!nextValue) {
-                            setImageInfo(null);
-                            setImageError(null);
-                          }
                         }}
-                        placeholder="Pegá un enlace https:// o cargá una imagen"
+                        placeholder="Pegá una URL o subí un archivo"
                       />
-                      <div className={publishStyles.publishImageActions}>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                        accept="image/*"
-                          className={publishStyles.publishFileInput}
-                          onChange={(event) => {
-                            void handleImageFileChange(event.target.files?.[0] ?? null);
-                            if (event.target) {
-                              event.target.value = "";
-                            }
-                          }}
-                        />
+                      <div className={publishStyles.publishImageButtons}>
                         <button
                           type="button"
-                          className="btn-secondary btn-pill"
+                          className="chip-action chip-action--neutral"
                           onClick={() => fileInputRef.current?.click()}
                           disabled={imageProcessing}
                         >
-                          Subir imagen
+                          {imageProcessing ? "Procesando…" : "Subir imagen"}
                         </button>
                         {itemDraft.imageUrl && (
-                          <button
-                            type="button"
-                            className="chip-action chip-action--neutral"
-                            onClick={handleClearImage}
-                            disabled={imageProcessing}
-                          >
+                          <button type="button" className="chip-action chip-action--danger" onClick={handleClearImage}>
                             Quitar
                           </button>
                         )}
                       </div>
-                      {itemDraft.imageUrl && (
-                        <div className={publishStyles.publishImagePreview}>
-                          <img
-                            src={itemDraft.imageUrl}
-                            alt={itemDraft.name ? `Previsualización de ${itemDraft.name}` : "Previsualización"}
-                        />
-                      </div>
-                    )}
-                    {imageProcessing ? (
-                      <small className={publishStyles.publishImageMeta}>Optimizando imagen…</small>
-                    ) : imageError ? (
-                      <small className={publishStyles.publishImageMetaError}>{imageError}</small>
-                    ) : imageInfo ? (
-                      <small className={publishStyles.publishImageMeta}>
-                        {`${(imageInfo.original / 1024).toFixed(1)} KB original · ${(imageInfo.optimized / 1024).toFixed(1)} KB optimizada · ${imageInfo.dimensions}`}
-                      </small>
-                    ) : null}
-                  </div>
-                </label>
-                  <label className={publishStyles.publishField}>
-                    <div className={publishStyles.publishFieldHeader}>
-                      <span>Badge / distintivo</span>
-                      <span
-                        className={`${publishStyles.publishCounter} ${badgeMetrics.isWarning ? publishStyles.publishCounterWarning : ""}`}
-                      >
-                        {badgeMetrics.length}/{FIELD_LIMITS.badge}
-                      </span>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        hidden
+                        onChange={(event) => handleImageFileChange(event.target.files?.[0] ?? null)}
+                      />
+                      {imageInfo && (
+                        <span className={publishStyles.publishImageMeta}>
+                          Optimizada: {(imageInfo.optimized / 1024).toFixed(1)} KB · {imageInfo.dimensions}
+                        </span>
+                      )}
+                      {imageError && (
+                        <span className={publishStyles.publishImageMetaError}>{imageError}</span>
+                      )}
                     </div>
+                  </label>
+                  <label className={publishStyles.publishField}>
+                    <span>Etiqueta (opcional)</span>
                     <input
                       type="text"
                       value={itemDraft.badgeLabel}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, badgeLabel: event.target.value.toUpperCase() }))
-                      }
+                      onChange={(event) => setItemDraft((prev) => ({ ...prev, badgeLabel: event.target.value }))}
                       maxLength={FIELD_LIMITS.badge}
+                    />
+                  </label>
+                  <label className={publishStyles.publishField}>
+                    <span>Orden</span>
+                    <input
+                      type="number"
+                      value={itemDraft.sortOrder}
+                      onChange={(event) => setItemDraft((prev) => ({ ...prev, sortOrder: event.target.value }))}
                     />
                   </label>
                   <div className={publishStyles.publishToggleGrid}>
@@ -1615,102 +3337,80 @@ export function AdminPublishSection() {
                       <input
                         type="checkbox"
                         checked={itemDraft.highlight}
+                        onChange={(event) => setItemDraft((prev) => ({ ...prev, highlight: event.target.checked }))}
+                      />
+                      <span>Destacado</span>
+                    </label>
+                    <label className="form-switch">
+                      <input
+                        type="checkbox"
+                        checked={itemDraft.requiresSide}
                         onChange={(event) =>
-                          setItemDraft((prev) => ({ ...prev, highlight: event.target.checked }))
+                          setItemDraft((prev) => ({ ...prev, requiresSide: event.target.checked }))
                         }
                       />
-                      <span>Destacar en el carrusel</span>
+                      <span>Requiere guarnición</span>
+                    </label>
+                    <label className="form-switch">
+                      <input
+                        type="checkbox"
+                        checked={itemDraft.isShareable}
+                        onChange={(event) =>
+                          setItemDraft((prev) => ({ ...prev, isShareable: event.target.checked }))
+                        }
+                      />
+                      <span>Se puede compartir</span>
+                    </label>
+                    <label className="form-switch">
+                      <input
+                        type="checkbox"
+                        checked={itemDraft.isVisible}
+                        onChange={(event) => setItemDraft((prev) => ({ ...prev, isVisible: event.target.checked }))}
+                      />
+                      <span>Visible en el menú</span>
                     </label>
                   </div>
-                </div>
-              </div>
-
-              <div className={publishStyles.publishSection}>
-                <header className={publishStyles.publishSectionHeading}>
-                  <div>
-                    <h4>Precios y reglas</h4>
-                    <p>Definí los valores y qué acciones puede hacer el cliente.</p>
+                  <div className={`${publishStyles.publishAudience} ${publishStyles.publishFieldSpan}`}>
+                    <div className={publishStyles.publishAudienceHeader}>
+                      <span>Disponibilidad</span>
+                      <small>Elegí quién puede verlo en la carta.</small>
+                    </div>
+                    <div
+                      className={publishStyles.publishAudienceGroup}
+                      role="radiogroup"
+                      aria-label="Disponibilidad del producto"
+                    >
+                      {AUDIENCE_OPTIONS.map((option) => {
+                        const checked = itemDraft.audience === option.value;
+                        return (
+                          <label
+                            key={option.value}
+                            className={`${publishStyles.publishAudienceOption}${
+                              checked ? ` ${publishStyles.publishAudienceOptionActive}` : ""
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="item-audience"
+                              value={option.value}
+                              checked={checked}
+                              onChange={() =>
+                                setItemDraft((prev) => ({
+                                  ...prev,
+                                  audience: option.value,
+                                }))
+                              }
+                            />
+                            <div>
+                              <strong>{option.label}</strong>
+                              <small>{option.description}</small>
+                              {option.helper && <em>{option.helper}</em>}
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
-                </header>
-                <div className={publishStyles.publishFormGrid}>
-                  <label className={publishStyles.publishField}>
-                    <div className={publishStyles.publishFieldHeader}>
-                      <span>Precio base *</span>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      step={50}
-                      value={itemDraft.basePrice}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, basePrice: event.target.value }))
-                      }
-                      required
-                    />
-                  </label>
-                  <label className={publishStyles.publishField}>
-                    <div className={publishStyles.publishFieldHeader}>
-                      <span>Precio tachado</span>
-                    </div>
-                    <input
-                      type="number"
-                      min={0}
-                      step={50}
-                      value={itemDraft.originalPrice}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, originalPrice: event.target.value }))
-                      }
-                    />
-                    {pricingPreview && (
-                      <small className={publishStyles.publishPricingHint}>
-                        Ahorra {formatCurrency(pricingPreview.savings)} · {pricingPreview.percentage}%
-                      </small>
-                    )}
-                  </label>
-                  <label className={publishStyles.publishField}>
-                    <div className={publishStyles.publishFieldHeader}>
-                      <span>Orden</span>
-                    </div>
-                    <input
-                      type="number"
-                      value={itemDraft.sortOrder}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, sortOrder: event.target.value }))
-                      }
-                    />
-                  </label>
-                </div>
-                <div className={publishStyles.publishToggleGrid}>
-                  <label className="form-switch">
-                    <input
-                      type="checkbox"
-                      checked={itemDraft.isVisible}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, isVisible: event.target.checked }))
-                      }
-                    />
-                    <span>Visible para clientes</span>
-                  </label>
-                  <label className="form-switch">
-                    <input
-                      type="checkbox"
-                      checked={itemDraft.requiresSide}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, requiresSide: event.target.checked }))
-                      }
-                    />
-                    <span>Requiere guarnición</span>
-                  </label>
-                  <label className="form-switch">
-                    <input
-                      type="checkbox"
-                      checked={itemDraft.isShareable}
-                      onChange={(event) =>
-                        setItemDraft((prev) => ({ ...prev, isShareable: event.target.checked }))
-                      }
-                    />
-                    <span>Se puede compartir</span>
-                  </label>
                 </div>
               </div>
 
@@ -1799,4 +3499,5 @@ export function AdminPublishSection() {
       )}
     </>
   );
+
 }

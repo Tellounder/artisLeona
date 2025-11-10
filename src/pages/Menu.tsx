@@ -1,43 +1,58 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FC } from "react";
 import { useNavigate } from "react-router-dom";
 import { useCart } from "hooks/useCart";
 import { useAuth } from "hooks/useAuth";
 import { useCustomerSummary } from "hooks/useCustomerSummary";
 import { api, type ApiMenuCategory, type ApiMenuItem } from "utils/api";
-import { COMBOS, INDIVIDUALES, EXTRAS, type Combo, type Extra, type Audience } from "utils/constants";
+import { type Combo, type Extra, type Audience } from "utils/constants";
 import { ComboCard } from "components/products/ComboCard";
 import { ExtrasList } from "components/products/ExtrasList";
 import { OverlayPortal } from "components/common/OverlayPortal";
 import { Skeleton } from "components/ui/Skeleton";
-import Avatar1 from "../assets/avatar/av1.svg";
-import Avatar2 from "../assets/avatar/av2.svg";
-import Avatar3 from "../assets/avatar/av3.svg";
-import Avatar4 from "../assets/avatar/av4.svg";
-import Avatar5 from "../assets/avatar/av5.svg";
-import Avatar6 from "../assets/avatar/av6.svg";
-import Avatar7 from "../assets/avatar/avt1.png";
-import Avatar8 from "../assets/avatar/avt2.png";
-import Avatar9 from "../assets/avatar/avt3.png";
-import Avatar10 from "../assets/avatar/avt4.png";
-import Avatar11 from "../assets/avatar/avt5.png";
 
-const AVATARS = [
-  Avatar1, Avatar2, Avatar3, Avatar4, Avatar5, Avatar6,
-  Avatar7, Avatar8, Avatar9, Avatar10, Avatar11,
-];
+type MenuVariant = "combos" | "individuales" | "extras";
 
-type MenuSection = "combos" | "individuales" | "extras";
+type BaseSection = {
+  id: string;
+  slug?: string | null;
+  name: string;
+  description?: string;
+  heroTitle?: string;
+  heroSubtitle?: string;
+  sortOrder: number;
+  isActive: boolean;
+};
 
-type MenuCatalog = {
+type ComboSection = BaseSection & {
+  variant: "combos" | "individuales";
   combos: Combo[];
-  individuales: Combo[];
+};
+
+type ExtrasSection = BaseSection & {
+  variant: "extras";
   extras: Extra[];
 };
 
-const DEFAULT_CATALOG: MenuCatalog = {
-  combos: COMBOS,
-  individuales: INDIVIDUALES,
-  extras: EXTRAS,
+type MenuSectionView = ComboSection | ExtrasSection;
+
+const DEFAULT_TITLES: Record<MenuVariant, string> = {
+  combos: "Elegí tu combo",
+  individuales: "Platos individuales",
+  extras: "Extras / Toppings",
+};
+
+const DEFAULT_EYEBROWS: Record<MenuVariant, string> = {
+  combos: "Clásicos de la casa",
+  individuales: "Para completar tu mesa",
+  extras: "Personalizá tu pedido",
+};
+
+const sortByOrder = <T extends { sortOrder?: number | null }>(items: T[]): T[] => {
+  return [...items].sort((a, b) => {
+    const orderA = a.sortOrder ?? 0;
+    const orderB = b.sortOrder ?? 0;
+    return orderA - orderB;
+  });
 };
 
 const parsePrice = (value: number | string | null | undefined): number => {
@@ -110,7 +125,18 @@ const mapMenuItemToExtra = (item: ApiMenuItem): Extra => ({
   audience: extractAudience(item),
 });
 
-const resolveItemSection = (item: ApiMenuItem, category: ApiMenuCategory | null | undefined): MenuSection => {
+const resolveMenuVariant = (category: ApiMenuCategory | null | undefined): MenuVariant => {
+  const kind = resolveCategoryKind(category);
+  if (kind === "individuales") {
+    return "individuales";
+  }
+  if (kind === "extras") {
+    return "extras";
+  }
+  return "combos";
+};
+
+const resolveItemVariant = (item: ApiMenuItem, category: ApiMenuCategory | null | undefined): MenuVariant => {
   const rawMetadata = (item.metadata ?? {}) as Record<string, unknown>;
   const metadataSection =
     typeof rawMetadata["section"] === "string" ? (rawMetadata["section"] as string).toLowerCase() : null;
@@ -125,49 +151,66 @@ const resolveItemSection = (item: ApiMenuItem, category: ApiMenuCategory | null 
     return "combos";
   }
 
-  const kind = resolveCategoryKind(category);
-  if (kind === "extras") {
-    return "extras";
-  }
-  if (kind === "individuales") {
-    return "individuales";
-  }
-  return "combos";
+  return resolveMenuVariant(category);
 };
 
-const adaptCatalog = (categories: ApiMenuCategory[]): MenuCatalog => {
-  const next: MenuCatalog = {
-    combos: [],
-    individuales: [],
-    extras: [],
-  };
+const adaptSections = (categories: ApiMenuCategory[]): MenuSectionView[] => {
+  const result: MenuSectionView[] = [];
 
   categories.forEach((category) => {
-    const items = category.items ?? [];
+    const variant = resolveMenuVariant(category);
+    const base: BaseSection = {
+      id: category.id,
+      slug: category.slug,
+      name: category.name,
+      description: category.description ?? undefined,
+      heroTitle: category.heroTitle ?? undefined,
+      heroSubtitle: category.heroSubtitle ?? undefined,
+      sortOrder: category.sortOrder ?? 0,
+      isActive: category.isActive,
+    };
 
-    items.forEach((item) => {
-      const section = resolveItemSection(item, category);
-      if (section === "extras") {
-        next.extras.push(mapMenuItemToExtra(item));
+    const combos: Combo[] = [];
+    const extras: Extra[] = [];
+
+    (category.items ?? []).forEach((item) => {
+      const itemVariant = resolveItemVariant(item, category);
+      if (itemVariant === "extras") {
+        extras.push(mapMenuItemToExtra(item));
         return;
       }
+      combos.push(mapMenuItemToCombo(item));
+    });
 
-      if (section === "individuales") {
-        next.individuales.push(mapMenuItemToCombo(item));
+    const sortedCombos = sortByOrder(combos);
+    const sortedExtras = sortByOrder(extras);
+
+    if (variant === "extras") {
+      if (!sortedExtras.length) {
         return;
       }
+      result.push({
+        ...base,
+        variant: "extras",
+        extras: sortedExtras,
+      });
+      return;
+    }
 
-      next.combos.push(mapMenuItemToCombo(item));
+    if (!sortedCombos.length) {
+      return;
+    }
+
+    const normalizedVariant: ComboSection["variant"] = variant === "individuales" ? "individuales" : "combos";
+
+    result.push({
+      ...base,
+      variant: normalizedVariant,
+      combos: sortedCombos,
     });
   });
 
-  const bySortOrder = (a: { sortOrder?: number }, b: { sortOrder?: number }) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
-
-  next.combos.sort(bySortOrder);
-  next.individuales.sort(bySortOrder);
-  next.extras.sort(bySortOrder);
-
-  return next;
+  return sortByOrder(result);
 };
 
 const extractAudience = (item: ApiMenuItem): Audience => {
@@ -185,20 +228,6 @@ const extractAudience = (item: ApiMenuItem): Audience => {
   return "all";
 };
 
-const mergeWithFallback = <T extends { slug: string }>(primary: T[], fallback: T[]): T[] => {
-  const seen = new Set(primary.map((item) => item.slug));
-  const merged = [...primary];
-  fallback.forEach((item) => {
-    if (!seen.has(item.slug)) {
-      merged.push(item);
-    }
-  });
-  return merged;
-};
-
-const sortByOrder = <T extends { sortOrder?: number }>(items: T[]): T[] =>
-  [...items].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-
 const filterByAudience = <T extends { audience?: Audience }>(items: T[], isGuest: boolean): T[] =>
   items.filter((item) => {
     const audience = item.audience ?? "all";
@@ -213,7 +242,7 @@ type LockedComboModalProps = {
   onLogin: () => void;
 };
 
-const LockedComboModal: React.FC<LockedComboModalProps> = ({ open, onClose, onLogin }) => {
+const LockedComboModal: FC<LockedComboModalProps> = ({ open, onClose, onLogin }) => {
   if (!open) return null;
   return (
     <OverlayPortal>
@@ -239,31 +268,6 @@ const UserSection = () => {
   const { user, logout, login, backendUserId } = useAuth();
   const summary = useCustomerSummary(backendUserId, user?.uid ?? null);
   const [messageIndex, setMessageIndex] = useState(0);
-  const [avatarIndex, setAvatarIndex] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!user) {
-      setAvatarIndex(null);
-      return;
-    }
-    const pickRandom = () => Math.floor(Math.random() * AVATARS.length);
-    const sessionKey = `pt-avatar-${user.uid || user.email || "guest"}`;
-    try {
-      const stored = window.sessionStorage.getItem(sessionKey);
-      const storedIndex = stored !== null ? Number(stored) : Number.NaN;
-      if (Number.isInteger(storedIndex) && storedIndex >= 0 && storedIndex < AVATARS.length) {
-        setAvatarIndex(storedIndex);
-        return;
-      }
-      const newIndex = pickRandom();
-      window.sessionStorage.setItem(sessionKey, String(newIndex));
-      setAvatarIndex(newIndex);
-    } catch (err) {
-      setAvatarIndex((prev) => (prev !== null ? prev : pickRandom()));
-    }
-  }, [user?.uid, user?.email]);
-
-  const avatarSrc = avatarIndex !== null ? AVATARS[avatarIndex] : null;
 
   const messages = useMemo(() => {
     if (!user) {
@@ -294,13 +298,6 @@ const UserSection = () => {
   return (
     <section className={`card menu-hero ${user ? "menu-hero--user" : "menu-hero--guest"}`}>
       <div className="menu-hero__profile">
-        {avatarSrc && user && (
-          <div
-            className="menu-hero__avatar"
-            style={{ backgroundImage: `url(${avatarSrc})`, backgroundSize: "cover", backgroundPosition: "center" }}
-            aria-hidden
-          />
-        )}
         <header className="menu-hero__header">
           <span className="menu-hero__eyebrow">{user ? "Progreso y sorpresas" : "Primer pedido en segundos"}</span>
           <h2 className="menu-hero__title">{user ? `¡Hola, ${user.displayName || "crack"}!` : "Armá tu pedido"}</h2>
@@ -332,65 +329,65 @@ export function Menu() {
   const canCheckout = items.length > 0;
   const isGuest = !user;
   const [lockedComboModalOpen, setLockedComboModalOpen] = useState(false);
-  const [catalog, setCatalog] = useState<MenuCatalog>(DEFAULT_CATALOG);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogBootstrapped, setCatalogBootstrapped] = useState(false);
+  const [sections, setSections] = useState<MenuSectionView[]>([]);
+  const [sectionsLoading, setSectionsLoading] = useState(true);
+  const [sectionsBootstrapped, setSectionsBootstrapped] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
 
-    const loadCatalog = async () => {
+    const loadSections = async () => {
       try {
-        setCatalogLoading(true);
+        setSectionsLoading(true);
         const categories = await api.menu.getPublicMenu();
         if (cancelled) {
           return;
         }
-        setCatalog(adaptCatalog(categories));
+        const adapted = adaptSections(categories);
+        setSections(adapted);
       } catch (error) {
         if (!cancelled) {
           console.warn("Fallo al obtener el menú desde el backend:", error);
-          setCatalog(DEFAULT_CATALOG);
+          setSections([]);
         }
       } finally {
         if (!cancelled) {
-          setCatalogLoading(false);
-          setCatalogBootstrapped(true);
+          setSectionsLoading(false);
+          setSectionsBootstrapped(true);
         }
       }
     };
 
-    loadCatalog();
+    loadSections();
 
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const loading = !catalogBootstrapped && catalogLoading;
+  const loading = sectionsLoading && !sectionsBootstrapped;
 
-  const combos = useMemo(() => {
-    const merged = mergeWithFallback(catalog.combos, COMBOS);
-    return sortByOrder(filterByAudience(merged, isGuest));
-  }, [catalog.combos, isGuest]);
-
-  const individuales = useMemo(() => {
-    const merged = mergeWithFallback(catalog.individuales, INDIVIDUALES);
-    return sortByOrder(filterByAudience(merged, isGuest));
-  }, [catalog.individuales, isGuest]);
-
-  const extras = useMemo(() => {
-    const merged = mergeWithFallback(catalog.extras, EXTRAS);
-    return sortByOrder(filterByAudience(merged, isGuest));
-  }, [catalog.extras, isGuest]);
+  const visibleSections = useMemo<MenuSectionView[]>(() => {
+    return sections
+      .filter((section) => section.isActive || !sectionsBootstrapped)
+      .map((section) => {
+        if (section.variant === "extras") {
+          const extras = sortByOrder(filterByAudience(section.extras, isGuest));
+          return { ...section, extras } as ExtrasSection;
+        }
+        const combos = sortByOrder(filterByAudience(section.combos, isGuest));
+        return { ...section, combos } as ComboSection;
+      })
+      .filter((section) => section.variant === "extras" ? section.extras.length > 0 : section.combos.length > 0);
+  }, [sections, isGuest, loading, sectionsBootstrapped]);
 
   const handleLockedComboClick = () => setLockedComboModalOpen(true);
 
-  const renderCombo = (combo: Combo) => {
-    const displayPrice = combo.basePrice ?? combo.price;
-    const originalPrice = combo.originalPrice ?? undefined;
-    const priceForCart = combo.price ?? displayPrice;
-    const locked = Boolean(combo.isLocked) && isGuest;
+const renderCombo = (combo: Combo) => {
+  const displayPrice = combo.basePrice ?? combo.price;
+  const originalPrice = combo.originalPrice ?? undefined;
+  const priceForCart = combo.price ?? displayPrice;
+  const locked = Boolean(combo.isLocked) && isGuest;
 
     return (
       <div className="menu-combos__slide" key={combo.id} role="listitem">
@@ -403,44 +400,89 @@ export function Menu() {
         />
       </div>
     );
-  };
+};
+
+const ComboCardSkeleton: FC = () => (
+  <article className="combo-card combo-card--skeleton" aria-hidden>
+    <header className="combo-card__header">
+      <Skeleton width="70%" height={20} />
+      <Skeleton width={60} height={24} radius="md" />
+    </header>
+    <div className="combo-card__media-wrap combo-card__media-wrap--skeleton">
+      <Skeleton height={160} radius="lg" />
+    </div>
+    <div className="combo-card__description combo-card__description--skeleton">
+      <Skeleton height={14} />
+      <Skeleton height={14} width="80%" />
+    </div>
+    <div className="combo-card__controls combo-card__controls--solo combo-card__controls--skeleton">
+      <Skeleton height={44} width="100%" radius="full" />
+    </div>
+  </article>
+);
+
+const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
+  <div className="menu-section__slider menu-combos__slider menu-combos__slider--skeleton" role="presentation">
+    {Array.from({ length: count }).map((_, index) => (
+      <div className="menu-combos__slide" key={`combo-skeleton-${index}`}>
+        <ComboCardSkeleton />
+      </div>
+    ))}
+  </div>
+);
 
   return (
     <div className="menu-shell">
       <UserSection />
 
-      <section className="menu-section" aria-label="Combos disponibles">
-        <header className="menu-section__header">
-          <div>
-            <span className="menu-section__eyebrow">Clásicos de la casa</span>
-            <h2 className="menu-section__title">Elegí tu combo</h2>
-          </div>
-          <p className="menu-section__hint">Deslizá para ver todas las opciones</p>
-        </header>
-        {loading ? <Skeleton /> : (
-          <div className="menu-section__slider menu-combos__slider" role="list">
-            {combos.map(renderCombo)}
-          </div>
-        )}
-      </section>
+      {visibleSections.map((section) => {
+        if (section.variant === "extras") {
+          const title = section.heroTitle?.trim() || section.name || DEFAULT_TITLES.extras;
+          const subtitle = section.heroSubtitle?.trim() || section.description || DEFAULT_EYEBROWS.extras;
+          return (
+            <ExtrasList
+              key={section.id}
+              extras={section.extras}
+              loading={loading}
+              title={title}
+              description={subtitle}
+            />
+          );
+        }
 
-      <section className="menu-section" aria-label="Individuales disponibles">
-        <header className="menu-section__header">
-          <div>
-            <span className="menu-section__eyebrow">Para completar tu mesa</span>
-            <h2 className="menu-section__title">Individuales</h2>
-          </div>
-          <p className="menu-section__hint">Deslizá para ver todas las opciones</p>
-        </header>
-        {loading ? <Skeleton /> : (
-          <div className="menu-section__slider menu-combos__slider" role="list">
-            {individuales.map(renderCombo)}
-          </div>
-        )}
-      </section>
+        const combos = section.combos;
+        const title = section.heroTitle?.trim() || section.name || DEFAULT_TITLES[section.variant];
+        const eyebrow = section.heroSubtitle?.trim() || section.description || DEFAULT_EYEBROWS[section.variant];
+        const hint = combos.length > 1 ? "Deslizá para ver todas las opciones" : null;
 
-      {extras.length > 0 && (
-        <ExtrasList extras={extras} loading={loading} />
+        return (
+          <section className="menu-section" key={section.id} aria-label={title}>
+            <header className="menu-section__header">
+              <div>
+                {eyebrow && <span className="menu-section__eyebrow">{eyebrow}</span>}
+                <h2 className="menu-section__title">{title}</h2>
+              </div>
+              {hint && <p className="menu-section__hint">{hint}</p>}
+            </header>
+            {loading ? (
+              <ComboSliderSkeleton />
+            ) : (
+              <div className="menu-section__slider menu-combos__slider" role="list">
+                {combos.map(renderCombo)}
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {sectionsBootstrapped && !loading && visibleSections.length === 0 && (
+        <section className="card menu-empty">
+          <h3 className="menu-empty__title">Estamos actualizando el menú</h3>
+          <p className="menu-empty__copy">
+            En cuanto el equipo publique nuevos productos desde el panel administrativo los vas a ver acá mismo.
+            Volvé en unos instantes o consultá directo por WhatsApp.
+          </p>
+        </section>
       )}
 
       <section className="card menu-nav">

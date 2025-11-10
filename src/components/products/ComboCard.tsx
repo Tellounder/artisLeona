@@ -19,9 +19,7 @@ export const ComboCard: React.FC<Props> = ({
   onLockedClick
 }) => {
   const { addItem } = useCart();
-  const DEFAULT_LABEL = "GUARNICIÓN FAVORITA";
   const [selectedSide, setSelectedSide] = useState<string>("");
-  const [quickLabel, setQuickLabel] = useState<string>(DEFAULT_LABEL);
   const selectRef = useRef<HTMLSelectElement | null>(null);
 
   const sideOptions = combo.sideOptions ?? [];
@@ -30,63 +28,45 @@ export const ComboCard: React.FC<Props> = ({
   const effectivePrice = displayPrice ?? combo.price;
   const isLocked = locked;
 
-  const renderLines = (lines: string[]) => (
-    <span className="combo-card__btn-text">
-      {lines.map((line, index) => (
-        <span key={index}>{line}</span>
-      ))}
-    </span>
-  );
-
-  const splitLabel = (label: string) => {
-    if (!label) {
-      return [DEFAULT_LABEL];
-    }
-
-    const normalized = label === DEFAULT_LABEL ? DEFAULT_LABEL : label.trim();
-
-    if (normalized === DEFAULT_LABEL) {
-      return ["GUARNICIÓN", "FAVORITA"];
-    }
-
-    if (normalized.length <= 18 || !normalized.includes(" ")) {
-      return [normalized];
-    }
-
-    const words = normalized.split(" ");
-    const midpoint = Math.ceil(words.length / 2);
-    const first = words.slice(0, midpoint).join(" ");
-    const second = words.slice(midpoint).join(" ");
-    return second ? [first, second] : [first];
-  };
-
   const hasDiscount = typeof originalPrice === "number" && originalPrice > effectivePrice;
   const savingsValue = hasDiscount ? originalPrice - effectivePrice : 0;
   const savingsPercent = hasDiscount ? Math.round((savingsValue / originalPrice) * 100) : 0;
 
+  const installmentsLabel = money(Math.ceil(effectivePrice / 6));
+  const addToCartLabel = isLocked ? "Registrate y ahorrá" : "Agregar al carrito";
+  const selectPlaceholder = selectedSide || "Elegí tu guarnición";
+
   const priceElement = (
-    <span className="combo-card__price">
+    <div className="combo-card__price-block">
       {hasDiscount && (
         <span className="combo-card__price-original">{money(originalPrice)}</span>
       )}
-      <span className="combo-card__price-current">{money(effectivePrice)}</span>
+      <div className="combo-card__price-current-row">
+        <span className="combo-card__price-current">{money(effectivePrice)}</span>
+        {hasDiscount && (
+          <span className="combo-card__discount-chip">{savingsPercent}% OFF</span>
+        )}
+      </div>
       {hasDiscount && (
-        <span className="combo-card__savings" aria-label={`Ahorra ${money(savingsValue)} (${savingsPercent}% )`}>
+        <span
+          className="combo-card__savings"
+          aria-label={`Ahorra ${money(savingsValue)} (${savingsPercent}% )`}
+        >
           Ahorra {money(savingsValue)}
-          {savingsPercent >= 5 ? ` · ${savingsPercent}%` : ""}
         </span>
       )}
-    </span>
+      <span className="combo-card__installments">
+        6 cuotas de <strong>{installmentsLabel}</strong>
+      </span>
+    </div>
   );
 
   const handleSelectChange = (value: string) => {
     setSelectedSide(value);
-    setQuickLabel(value ? value : DEFAULT_LABEL);
   };
 
   useEffect(() => {
     if (!requiresSide) {
-      setQuickLabel(DEFAULT_LABEL);
       setSelectedSide("");
     }
   }, [requiresSide]);
@@ -148,22 +128,18 @@ export const ComboCard: React.FC<Props> = ({
           <div className="combo-card__media">
             <img src={combo.image} alt={`Presentación de ${combo.name}`} loading="lazy" />
           </div>
-          <div className="combo-card__price-tag combo-card__price-tag--overlay">{priceElement}</div>
         </div>
       ) : (
-        <div className="combo-card__price-tag combo-card__price-tag--inline" aria-hidden="true">
-          {priceElement}
-        </div>
+        <div className="combo-card__spacer" aria-hidden="true" />
       )}
 
-      {!combo.image && <div className="combo-card__spacer" aria-hidden="true" />}
+      {priceElement}
 
       <p className="combo-card__description">{combo.description}</p>
 
       {requiresSide ? (
         <div className="combo-card__controls">
-          <span className="combo-card__hint combo-card__hint--inline">Elegí tu guarnición favorita</span>
-          <div className="combo-card__controls-row">
+          <div className="combo-card__controls-row combo-card__controls-row--split">
             <button
               className="btn-secondary combo-card__quick-select"
               type="button"
@@ -171,7 +147,7 @@ export const ComboCard: React.FC<Props> = ({
               aria-haspopup="listbox"
               aria-controls={`combo-select-${combo.id}`}
             >
-              {renderLines(splitLabel(quickLabel))}
+              <span className="combo-card__quick-label">{selectPlaceholder}</span>
             </button>
 
             <label className="combo-card__select" aria-hidden="true">
@@ -192,30 +168,26 @@ export const ComboCard: React.FC<Props> = ({
                 ))}
               </select>
             </label>
-
-            <button
-              className="btn-primary btn-sm combo-card__button"
-              onClick={handleAction}
-              disabled={!canAdd}
-              aria-disabled={!canAdd}
-            >
-              {isLocked
-                ? renderLines(["Registrate", "y ahorrá"])
-                : renderLines(["Agregar al", "carrito"])}
-            </button>
           </div>
-        </div>
-      ) : (
-        <div className="combo-card__controls combo-card__controls--solo">
+
           <button
-            className="btn-primary btn-sm combo-card__button"
+            className="btn-primary combo-card__button"
             onClick={handleAction}
             disabled={!canAdd}
             aria-disabled={!canAdd}
           >
-            {isLocked
-              ? renderLines(["Registrate", "y ahorrá"])
-              : renderLines(["Agregar al", "carrito"])}
+            {addToCartLabel}
+          </button>
+        </div>
+      ) : (
+        <div className="combo-card__controls combo-card__controls--solo">
+          <button
+            className="btn-primary combo-card__button"
+            onClick={handleAction}
+            disabled={!canAdd}
+            aria-disabled={!canAdd}
+          >
+            {addToCartLabel}
           </button>
         </div>
       )}

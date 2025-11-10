@@ -1,32 +1,37 @@
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useCart } from "../../hooks/useCart";
 import { money } from "../../utils/format";
-import { Skeleton } from "components/ui/Skeleton";
 import type { Extra } from "utils/constants";
 
 interface ExtrasListProps {
   extras: Extra[];
   loading: boolean;
+  title?: string;
+  description?: string;
 }
 
-export const ExtrasList = memo(({ extras, loading }: ExtrasListProps) => {
+export const ExtrasList = memo(({ extras, loading, title, description }: ExtrasListProps) => {
   const { items, addItem, setQty } = useCart();
-  const [activeExtra, setActiveExtra] = useState<string | null>(null);
+  const showSkeleton = loading;
+  const heading = title ?? "Extras / Toppings";
 
-  const handleCardClick = (extraId: string) => {
-    setActiveExtra((prev) => (prev === extraId ? null : extraId));
-  };
-
-  if (loading) {
+  if (showSkeleton) {
     return (
-      <section className="card extras-list" aria-label="Extras y toppings">
-        <h3 className="extras-list__title">Extras / Toppings</h3>
-        <div className="extras-list__items">
+      <section className="card extras-list" aria-label={heading}>
+        <h3 className="extras-list__title">{heading}</h3>
+        {description && <p className="extras-list__subtitle">{description}</p>}
+        <div className="extras-list__items extras-list__items--skeleton">
           {Array.from({ length: 4 }).map((_, index) => (
-            <div key={`extra-skeleton-${index}`} className="extras-list__item extras-list__item--skeleton">
-              <Skeleton height={96} radius="md" />
-              <Skeleton height={18} width="70%" />
-              <Skeleton height={32} radius="lg" />
+            <div key={`extra-skeleton-${index}`} className="extras-card extras-card--skeleton">
+              <div className="extras-card__thumb home-skeleton-block" />
+              <div className="extras-card__info">
+                <span className="home-skeleton-line" />
+                <span className="home-skeleton-line home-skeleton-line--short" />
+              </div>
+              <div className="extras-card__footer extras-card__footer--skeleton">
+                <span className="home-skeleton-pill" />
+                <span className="home-skeleton-pill" />
+              </div>
             </div>
           ))}
         </div>
@@ -38,77 +43,58 @@ export const ExtrasList = memo(({ extras, loading }: ExtrasListProps) => {
     return null;
   }
 
-  const itemsClassName =
-    extras.length > 4 ? "extras-list__items extras-list__items--scroll" : "extras-list__items";
-
   return (
-    <section className="card extras-list" aria-label="Extras y toppings">
-      <h3 className="extras-list__title">Extras / Toppings</h3>
-      <div className={itemsClassName}>
+    <section className="card extras-list" aria-label={heading}>
+      <h3 className="extras-list__title">{heading}</h3>
+      {description && <p className="extras-list__subtitle">{description}</p>}
+      <div className="extras-list__items">
         {extras.map((extra) => {
           const itemInCart = items.find((item) => item.key === extra.id);
           const count = itemInCart?.qty || 0;
-          const isActive = activeExtra === extra.id;
 
           return (
-            <article
-              key={extra.id}
-              className={`extras-list__item ${isActive ? "is-active" : ""}`}
-              onClick={() => handleCardClick(extra.id)}
-            >
-              <h4 className="extras-list__item-title">{extra.label}</h4>
-              <div className="extras-list__media">
+            <article key={extra.id} className={`extras-card${count > 0 ? " is-selected" : ""}`}>
+              <div className="extras-card__thumb">
                 {extra.image ? (
-                  <img src={extra.image} alt={extra.label} className="extras-list__image" />
+                  <img src={extra.image} alt={extra.label} loading="lazy" />
                 ) : (
-                  <div className="extras-list__thumb" aria-hidden></div>
+                  <div className="extras-card__thumb-placeholder" aria-hidden />
                 )}
               </div>
-              <div className="extras-list__bottom">
+              <div className="extras-card__info">
+                <h4 className="extras-card__title">{extra.label}</h4>
+              </div>
+              <div className="extras-card__footer">
+                <span className="extras-card__price">{money(extra.price)}</span>
                 {count === 0 ? (
                   <button
-                    className="btn-primary extras-list__add"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      addItem(extra, 1);
-                    }}
+                    type="button"
+                    className="extras-card__cta"
+                    onClick={() => addItem(extra, 1)}
                     aria-label={`Agregar ${extra.label}`}
                   >
-                    AGREGAR
+                    Agregar
                   </button>
                 ) : (
-                  <>
-                    <div className="extras-list__price-badge">{money(extra.price)}</div>
-                    <div
-                      className="extras-list__stepper"
-                      role="group"
-                      aria-label={`Cantidad de ${extra.label}`}
+                  <div className="extras-card__stepper" role="group" aria-label={`Cantidad de ${extra.label}`}>
+                    <button
+                      type="button"
+                      onClick={() => setQty(extra.id, count - 1)}
+                      aria-label={`Quitar ${extra.label}`}
                     >
-                      <button
-                        className="btn-ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setQty(extra.id, count - 1);
-                        }}
-                        aria-label="Quitar uno"
-                      >
-                        -
-                      </button>
-                      <div className="count" aria-live="polite">
-                        {count}
-                      </div>
-                      <button
-                        className="btn-primary"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addItem(extra, 1);
-                        }}
-                        aria-label="Agregar uno"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </>
+                      −
+                    </button>
+                    <span className="extras-card__count" aria-live="polite">
+                      {count}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => addItem(extra, 1)}
+                      aria-label={`Agregar ${extra.label}`}
+                    >
+                      +
+                    </button>
+                  </div>
                 )}
               </div>
             </article>

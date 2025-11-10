@@ -32,6 +32,7 @@ export default defineConfig({
       pages: path.resolve(__dirname, "src/pages"),
       store: path.resolve(__dirname, "src/store"),
       config: path.resolve(__dirname, "src/config"),
+      constants: path.resolve(__dirname, "src/constants"),
     },
   },
   plugins: [

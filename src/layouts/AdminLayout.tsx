@@ -1,14 +1,14 @@
 import { Outlet, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "hooks/useAuth";
 import { useEffect, useMemo, useState } from "react";
-import { ADMIN_EMAIL } from "config/admin";
+import { isAdminEmail } from "config/admin";
 
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const isAdmin = useMemo(() => user?.email?.toLowerCase() === ADMIN_EMAIL, [user?.email]);
+  const isAdmin = useMemo(() => isAdminEmail(user?.email ?? null), [user?.email]);
 
   const [timestamp, setTimestamp] = useState(() =>
     new Date().toLocaleString("es-AR", { dateStyle: "medium", timeStyle: "short" })

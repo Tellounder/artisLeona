@@ -11,7 +11,12 @@ import { UpsellModal } from "components/cart/UpsellModal";
 import { SubmittingOverlay } from "components/common/SubmittingOverlay";
 import { Skeleton } from "components/ui/Skeleton";
 import { waLink } from "utils/format";
-import { api, type CreateOrderPayload } from "utils/api";
+import {
+  api,
+  type CreateOrderPayload,
+  type OrderConfirmationEmailItem,
+  type OrderConfirmationEmailPayload,
+} from "utils/api";
 import { EXTRAS, WHATSAPP_NUMBER } from "utils/constants";
 import type { CartItem } from "store/cart";
 import { PREFILL_FALLBACK_KEY, buildLastPurchaseKeys, writeJSONToKeys, type StoredPurchase } from "utils/customerStorage";
@@ -27,6 +32,15 @@ const formatArs = (value: number) =>
 const formatOrderCode = (orderNumber: number) => `PT-${orderNumber.toString().padStart(5, "0")}`;
 
 const promoExtra = EXTRAS.find((extra) => extra.id === "deshuesado") ?? null;
+const BRAND_NAME = "Pollos Tello’s";
+
+const escapeHtml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 type OrderForm = {
   customerName: string;
@@ -42,6 +56,13 @@ type LastOrderRef = {
   code: string;
   whatsappUrl: string;
   message: string;
+};
+
+type EmailBuildOptions = {
+  channel: "guest" | "registered";
+  orderId?: string;
+  orderNumber?: number;
+  orderCode?: string;
 };
 
 const initialForm: OrderForm = {
@@ -587,6 +608,406 @@ const Checkout: React.FC = () => {
     [accepted, discountAmount, finalTotalLabel, form, items, selectedDiscount, selectedDiscountDescriptor, user]
   );
 
+  const buildOrderEmailPayload = useCallback(
+    (options: EmailBuildOptions): OrderConfirmationEmailPayload | null => {
+      const fallbackEmail = user?.email?.trim() ?? "";
+      const normalizedEmail = form.email.trim() || fallbackEmail;
+      if (!normalizedEmail) {
+        return null;
+      }
+
+      const message = buildPedidoMessage(options.orderCode);
+      const whatsappUrl = waLink(WHATSAPP_NUMBER, message);
+      const subtotal = Number(total.toFixed(2));
+      const normalizedDiscount = discountAmount > 0 ? Number(discountAmount.toFixed(2)) : undefined;
+      const contactEmail = normalizedEmail;
+      const contactPhone = form.phoneNumber ? form.phoneNumber.trim() : user?.phoneNumber ?? "";
+      const contactLine = contactPhone ? `${contactEmail} · ${contactPhone}` : contactEmail;
+
+      const emailItems = items.map<OrderConfirmationEmailItem>((item) => {
+        const productId = (item as { id?: string | number }).id;
+        const label = "name" in item ? item.name : item.label;
+        const description = "description" in item ? item.description ?? null : null;
+        const originalUnit =
+          "originalPrice" in item && typeof item.originalPrice === "number" ? item.originalPrice : null;
+        const itemType: "combo" | "extra" = "name" in item ? "combo" : "extra";
+        const unitPrice = Number(item.price.toFixed(2));
+        const totalPrice = Number((item.price * item.qty).toFixed(2));
+        const normalizedOriginal = originalUnit ? Number(originalUnit.toFixed(2)) : undefined;
+        const discountValue =
+          originalUnit && originalUnit > item.price
+            ? Number(((originalUnit - item.price) * item.qty).toFixed(2))
+            : undefined;
+
+        return {
+          productId: productId != null ? String(productId) : undefined,
+          label,
+          description,
+          quantity: item.qty,
+          unitPrice,
+          totalPrice,
+          side: item.side ?? null,
+          type: itemType,
+          originalUnitPrice: normalizedOriginal,
+          discountValue,
+        };
+      });
+
+      const discountDescriptor = normalizedDiscount ? selectedDiscountDescriptor : null;
+
+      const subject = options.orderCode
+        ? `${BRAND_NAME} · Pedido ${options.orderCode} confirmado`
+        : `${BRAND_NAME} · Confirmamos tu pedido`;
+      const customerDisplayName = form.customerName.trim() || user?.displayName || "¡Hola!";
+      const customerFirstName =
+        customerDisplayName.trim().split(/\s+/)[0] || (user?.displayName?.split(/\s+/)[0] ?? "¡Hola!");
+      const discountLabelText =
+        normalizedDiscount && selectedDiscount
+          ? selectedDiscount.label ?? selectedDiscount.code
+          : selectedDiscountDescriptor ?? null;
+
+      const itemsHtml = emailItems
+        .map((item) => {
+          const descriptionHtml = item.description
+            ? `<div class="item-desc">${escapeHtml(item.description)}</div>`
+            : "";
+          const sideHtml = item.side ? `<div class="item-side">Guarnición: ${escapeHtml(item.side)}</div>` : "";
+          const discountHtml =
+            typeof item.discountValue === "number" && item.discountValue > 0
+              ? `<div class="item-extra item-extra--discount">Ahorro: ${formatArs(item.discountValue)}</div>`
+              : "";
+          const unitLabel = formatArs(item.unitPrice);
+          const totalLabel = formatArs(item.totalPrice);
+          return `
+            <tr class="item-row">
+              <td class="item-info">
+                <strong>${escapeHtml(item.label)}</strong>
+                ${descriptionHtml}
+                ${sideHtml}
+                ${discountHtml}
+              </td>
+              <td class="item-qty">${item.quantity}</td>
+              <td class="item-price">${unitLabel}</td>
+              <td class="item-total">${totalLabel}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const discountRowHtml =
+        normalizedDiscount && discountLabelText
+          ? `
+        <tr class="summary-row summary-row--discount">
+          <td colspan="3">${escapeHtml(discountLabelText)}</td>
+          <td>-${formatArs(normalizedDiscount)}</td>
+        </tr>`
+          : "";
+
+      const html = `<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(subject)}</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+        background: #f5f1ed;
+        font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        color: #1f1b18;
+      }
+      a {
+        color: #c8102e;
+      }
+      .wrapper {
+        width: 100%;
+        padding: 24px 0;
+      }
+      .container {
+        max-width: 640px;
+        margin: 0 auto;
+        background: #ffffff;
+        border-radius: 18px;
+        overflow: hidden;
+      }
+      .hero {
+        background: linear-gradient(135deg, #f8c291, #f3727a);
+        padding: 32px 40px;
+        color: #3b2413;
+      }
+      .hero h1 {
+        margin: 0;
+        font-size: 28px;
+        line-height: 1.3;
+      }
+      .content {
+        padding: 32px 40px 16px;
+      }
+      .content p {
+        margin: 0 0 12px;
+        font-size: 15px;
+        line-height: 1.6;
+      }
+      .summary-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 24px 0;
+      }
+      .summary-table th {
+        text-align: left;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #a08c7d;
+        padding-bottom: 8px;
+      }
+      .item-row td {
+        padding: 14px 8px;
+        border-top: 1px solid #eee2d9;
+        vertical-align: top;
+        font-size: 14px;
+      }
+      .item-row:first-of-type td {
+        border-top: 1px solid #f0d8c8;
+      }
+      .item-info strong {
+        display: block;
+        font-size: 15px;
+        color: #392315;
+        margin-bottom: 4px;
+      }
+      .item-desc,
+      .item-side,
+      .item-extra {
+        font-size: 13px;
+        color: #7a675b;
+        margin-bottom: 2px;
+      }
+      .item-extra--discount {
+        color: #0b8457;
+        font-weight: 600;
+      }
+      .item-qty,
+      .item-price,
+      .item-total {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .summary-row td {
+        border-top: 1px solid #f0d8c8;
+        padding: 10px 8px 4px;
+        font-size: 14px;
+      }
+      .summary-row--discount td {
+        color: #b03a2e;
+      }
+      .summary-row--total td {
+        font-size: 18px;
+        font-weight: 700;
+        padding-top: 14px;
+      }
+      .cta {
+        display: inline-block;
+        margin: 8px 0 24px;
+        padding: 14px 22px;
+        background: #c8102e;
+        color: #ffffff !important;
+        text-decoration: none;
+        border-radius: 999px;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .footer {
+        padding: 24px 40px 32px;
+        background: #fcf7f2;
+        font-size: 13px;
+        color: #8a7669;
+        line-height: 1.6;
+      }
+      @media (max-width: 600px) {
+        .hero,
+        .content,
+        .footer {
+          padding: 24px 20px;
+        }
+        .summary-table th,
+        .summary-table td {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrapper">
+      <div class="container">
+        <div class="hero">
+          <h1>¡Gracias por tu pedido, ${escapeHtml(customerFirstName)}!</h1>
+          <p>${escapeHtml(BRAND_NAME)} ya está preparando tu orden.</p>
+        </div>
+        <div class="content">
+          <p><strong>Pedido:</strong> ${options.orderCode ? escapeHtml(options.orderCode) : "En preparación"}</p>
+          <p><strong>Entrega en:</strong> ${escapeHtml(form.deliveryAddress.trim())}</p>
+          <p><strong>Forma de pago:</strong> ${escapeHtml(form.paymentMethod)}</p>
+          <table class="summary-table">
+            <thead>
+              <tr>
+                <th>Detalle</th>
+                <th>Cant.</th>
+                <th>Precio</th>
+                <th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${itemsHtml}
+              <tr class="summary-row">
+                <td colspan="3">Subtotal</td>
+                <td>${formatArs(subtotal)}</td>
+              </tr>
+              ${discountRowHtml}
+              <tr class="summary-row summary-row--total">
+                <td colspan="3">Total a abonar</td>
+                <td>${finalTotalLabel}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>Si querés repasar o avisarnos algo, podés hacerlo desde WhatsApp:</p>
+          <p><a class="cta" href="${escapeHtml(whatsappUrl)}" target="_blank" rel="noopener">Escribir por WhatsApp</a></p>
+          <p>También te avisaremos apenas el pedido esté listo para salir 🛵.</p>
+        </div>
+        <div class="footer">
+          <p>${escapeHtml(BRAND_NAME)} · Atención al cliente</p>
+          <p>${escapeHtml(contactLine || contactEmail || "")}</p>
+          <p>Si este mensaje no era para vos o tenés dudas, respondé a este correo o contactanos por WhatsApp.</p>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>`;
+
+      const textLines: string[] = [
+        `Hola ${customerFirstName},`,
+        "",
+        `Confirmamos tu pedido en ${BRAND_NAME}.`,
+        options.orderCode ? `Pedido: ${options.orderCode}` : "Tu pedido está en preparación.",
+        `Entrega: ${form.deliveryAddress.trim()}`,
+        `Pago: ${form.paymentMethod}`,
+        "",
+        "Detalle:",
+      ];
+
+      emailItems.forEach((item) => {
+        const parts = [`- ${item.label} x${item.quantity} (${formatArs(item.totalPrice)})`];
+        if (item.side) {
+          parts.push(`  · Guarnición: ${item.side}`);
+        }
+        if (item.description) {
+          parts.push(`  · ${item.description}`);
+        }
+        if (typeof item.discountValue === "number" && item.discountValue > 0) {
+          parts.push(`  · Ahorro: ${formatArs(item.discountValue)}`);
+        }
+        textLines.push(parts.join("\n"));
+      });
+
+      textLines.push("");
+      textLines.push(`Subtotal: ${formatArs(subtotal)}`);
+      if (normalizedDiscount && discountLabelText) {
+        textLines.push(`${discountLabelText}: -${formatArs(normalizedDiscount)}`);
+      }
+      textLines.push(`Total a abonar: ${finalTotalLabel}`);
+      textLines.push("");
+      textLines.push(`Podés escribirnos por WhatsApp: ${whatsappUrl}`);
+      textLines.push("");
+      textLines.push(`Gracias por elegir ${BRAND_NAME}.`);
+
+      const textBody = textLines.join("\n");
+
+      return {
+        orderId: options.orderId,
+        orderNumber: options.orderNumber,
+        orderCode: options.orderCode,
+        channel: options.channel,
+        customer: {
+          name: form.customerName.trim() || user?.displayName || "Invitado",
+          email: normalizedEmail,
+          phone: form.phoneNumber ? form.phoneNumber.trim() : user?.phoneNumber ?? null,
+          addressLine: form.deliveryAddress.trim(),
+          paymentMethod: form.paymentMethod,
+        },
+        items: emailItems,
+        totals: {
+          subtotal,
+          subtotalLabel: formatArs(subtotal),
+          discountAmount: normalizedDiscount,
+          discountLabel: normalizedDiscount ? formatArs(normalizedDiscount) : undefined,
+          discountDescriptor,
+          total: Number(finalTotal.toFixed(2)),
+          totalLabel: finalTotalLabel,
+        },
+        discount:
+          selectedDiscount && normalizedDiscount
+            ? {
+                code: selectedDiscount.code,
+                label: selectedDiscount.label ?? null,
+                description: selectedDiscount.description ?? null,
+                amount: normalizedDiscount,
+                origin: selectedDiscount.origin ?? null,
+              }
+            : null,
+        metadata: {
+          acceptedUpsell: accepted,
+          guestCheckout: !backendUserId,
+          source: "web-checkout",
+          submittedAt: new Date().toISOString(),
+        },
+        message: {
+          whatsapp: message,
+          whatsappUrl,
+        },
+        template: {
+          subject,
+          html,
+          text: textBody,
+        },
+      };
+    },
+    [
+      accepted,
+      backendUserId,
+      buildPedidoMessage,
+      discountAmount,
+      finalTotal,
+      finalTotalLabel,
+      form.customerName,
+      form.deliveryAddress,
+      form.email,
+      form.paymentMethod,
+      form.phoneNumber,
+      items,
+      selectedDiscount,
+      selectedDiscountDescriptor,
+      total,
+      user?.displayName,
+      user?.email,
+      user?.phoneNumber,
+    ]
+  );
+
+  const queueOrderConfirmationEmail = useCallback(
+    (options: EmailBuildOptions) => {
+      const payload = buildOrderEmailPayload(options);
+      if (!payload) {
+        return;
+      }
+
+      void api.sendOrderEmail(payload).catch((error) => {
+        console.error("No se pudo enviar la confirmación por email", error);
+      });
+    },
+    [buildOrderEmailPayload]
+  );
+
   const handleSubmit = async () => {
     setIsSubmitting(true);
     const submitStart = Date.now();
@@ -688,18 +1109,34 @@ const Checkout: React.FC = () => {
       }
 
       if (!isRegistered) {
-        const fallbackMessage = buildPedidoMessage();
-        const fallbackWhatsappUrl = waLink(WHATSAPP_NUMBER, fallbackMessage);
-
+        let checkoutWhatsappMessage = buildPedidoMessage();
+        let checkoutWhatsappUrl = waLink(WHATSAPP_NUMBER, checkoutWhatsappMessage);
         const shouldAwaitOrder = Boolean(selectedDiscount && discountAmount > 0);
         const orderPromise = api.createOrder(orderPayload);
 
         if (shouldAwaitOrder) {
-          await orderPromise;
+          const guestOrder = await orderPromise;
+          const guestOrderCode = formatOrderCode(guestOrder.number);
+          queueOrderConfirmationEmail({
+            channel: "guest",
+            orderId: guestOrder.id,
+            orderNumber: guestOrder.number,
+            orderCode: guestOrderCode,
+          });
+          checkoutWhatsappMessage = buildPedidoMessage(guestOrderCode);
+          checkoutWhatsappUrl = waLink(WHATSAPP_NUMBER, checkoutWhatsappMessage);
         } else {
-          void orderPromise.catch((error) =>
-            console.error("No se pudo registrar el pedido del invitado", error)
-          );
+          void orderPromise
+            .then((guestOrder) => {
+              const guestOrderCode = formatOrderCode(guestOrder.number);
+              queueOrderConfirmationEmail({
+                channel: "guest",
+                orderId: guestOrder.id,
+                orderNumber: guestOrder.number,
+                orderCode: guestOrderCode,
+              });
+            })
+            .catch((error) => console.error("No se pudo registrar el pedido del invitado", error));
         }
 
         const elapsedGuest = Date.now() - submitStart;
@@ -717,7 +1154,7 @@ const Checkout: React.FC = () => {
             console.error("No se pudo guardar el resumen de compra del invitado", error);
           }
           setIsSubmitting(false);
-          finalizeGuestOrder(fallbackWhatsappUrl);
+          finalizeGuestOrder(checkoutWhatsappUrl);
         }, remainingGuest);
 
         return;
@@ -727,6 +1164,12 @@ const Checkout: React.FC = () => {
       const orderCode = formatOrderCode(createdOrder.number);
       const messageWithCode = buildPedidoMessage(orderCode);
       const whatsappUrl = waLink(WHATSAPP_NUMBER, messageWithCode);
+      queueOrderConfirmationEmail({
+        channel: "registered",
+        orderId: createdOrder.id,
+        orderNumber: createdOrder.number,
+        orderCode,
+      });
 
       createdOrderContext = {
         id: createdOrder.id,

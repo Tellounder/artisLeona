@@ -1084,10 +1084,14 @@
 .admin-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: minmax(0, 1fr);
   background: var(--background);
   width: 100%;
   overflow-x: hidden;
+}
+
+.admin-shell--with-sidebar {
+  grid-template-columns: 240px minmax(0, 1fr);
 }
 
 .admin-shell__sidebar {
@@ -1206,19 +1210,21 @@
 
 @media (min-width: 820px) {
   .admin-shell {
-    grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr);
-    gap: clamp(18px, 3vw, 32px);
     padding-inline: clamp(24px, 4vw, 56px);
     justify-content: center;
   }
 
-  .admin-shell__sidebar {
+  .admin-shell--with-sidebar {
+    grid-template-columns: clamp(220px, 20vw, 280px) minmax(0, 1fr);
+    gap: clamp(18px, 3vw, 32px);
+  }
+
+  .admin-shell--with-sidebar .admin-shell__sidebar {
     position: sticky;
     top: clamp(20px, 3vw, 36px);
     height: calc(100vh - clamp(40px, 6vw, 80px));
     border-radius: 22px;
     padding: clamp(22px, 3vw, 32px);
-    box-shadow: 0 22px 60px rgba(12, 8, 4, 0.22);
   }
 
   .admin-shell__content {
@@ -1427,7 +1433,6 @@
   border: 1px solid color-mix(in srgb, var(--border) 68%, transparent);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 14px 32px rgba(10, 6, 9, 0.18);
   transition: border-color 180ms ease, transform 180ms ease;
 }
 
@@ -1507,7 +1512,6 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-  box-shadow: 0 18px 46px rgba(12, 8, 10, 0.18);
 }
 
 .admin-order-detail__header {
@@ -1785,7 +1789,6 @@
 .admin-hub__nav-item.is-active {
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
   background: color-mix(in srgb, var(--primary) 8%, var(--admin-surface) 92%);
-  box-shadow: 0 12px 20px rgba(200, 16, 46, 0.08);
 }
 
 .admin-hub__sidebar-footer {
@@ -1829,7 +1832,6 @@
   top: 0;
   z-index: 7;
   border-bottom: 1px solid color-mix(in srgb, var(--admin-border) 70%, transparent);
-  box-shadow: 0 10px 32px rgba(200, 16, 46, 0.08);
 }
 
 .admin-hub__burger {
@@ -1875,7 +1877,6 @@
   background: color-mix(in srgb, var(--primary) 14%, var(--admin-surface) 86%);
   border-color: color-mix(in srgb, var(--primary) 45%, transparent);
   color: color-mix(in srgb, var(--primary) 90%, white 15%);
-  box-shadow: 0 12px 18px rgba(200, 16, 46, 0.1);
 }
 
 .admin-hub__topbar-actions {
@@ -1913,7 +1914,6 @@
   border: 1px solid color-mix(in srgb, var(--admin-border) 70%, transparent);
   border-radius: 20px;
   padding: clamp(14px, 3vw, 24px);
-  box-shadow: var(--shadow-soft);
   backdrop-filter: var(--card-blur);
 }
 
@@ -2077,18 +2077,16 @@
   flex-direction: column;
   gap: 8px;
   cursor: pointer;
-  transition: transform 0.16s ease, border 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.16s ease, border 0.16s ease;
 }
 
 .order-card:hover {
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--primary) 35%, transparent);
-  box-shadow: var(--chip-shadow);
 }
 
 .order-card.is-active {
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
-  box-shadow: var(--chip-shadow);
 }
 
 .order-card__head {
@@ -2449,7 +2447,6 @@
 
 .client-card.is-active {
   border-color: color-mix(in srgb, var(--primary) 45%, transparent);
-  box-shadow: var(--chip-shadow);
 }
 
 .client-card__head {
@@ -2578,7 +2575,6 @@
 
 .status-dot.is-online {
   background: var(--status-confirmed);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--status-confirmed) 20%, transparent);
 }
 
 .status-dot.is-offline {
@@ -2688,7 +2684,6 @@
 .admin-modal__body input:focus,
 .admin-modal__body textarea:focus {
   outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .reward-submit {
@@ -3225,7 +3220,6 @@
   background: color-mix(in srgb, var(--admin-surface) 96%, transparent);
   border-radius: 18px;
   border: 1px solid color-mix(in srgb, var(--admin-border) 70%, transparent);
-  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   overflow: hidden;

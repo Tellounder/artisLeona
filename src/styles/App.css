@@ -1,21 +1,13 @@
 #root {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 2rem;
-  text-align: center;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  text-align: initial;
 }
- 
+
 .logo { 
   height: 6em;
   padding: 1.5em;
-  will-change: filter;
-  transition: filter 300ms;
-}
-.logo:hover {
-  filter: drop-shadow(0 0 2.2em color-mix(in srgb, var(--primary, #c8102e) 45%, transparent));
-}
-.logo.react:hover {
-  filter: drop-shadow(0 0 2.2em color-mix(in srgb, var(--accent, #e67e22) 45%, transparent));
 }
 
 @keyframes logo-spin {

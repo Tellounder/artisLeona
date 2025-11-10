@@ -62,7 +62,6 @@ button:hover {
 button:focus,
 button:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring, 0 0 0 3px rgba(246, 195, 67, 0.55));
   outline-offset: 2px;
 }
 

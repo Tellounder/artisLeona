@@ -21,7 +21,6 @@
   border-radius: 22px;
   background: color-mix(in srgb, var(--card) 98%, rgba(255, 255, 255, 0.8));
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  box-shadow: 0 24px 80px rgba(12, 8, 10, 0.35);
   padding: 12px 14px 16px;
 }
 
@@ -146,7 +145,6 @@
 
 .cardAlert {
   border-color: color-mix(in srgb, var(--warning) 60%, transparent) !important;
-  box-shadow: 0 14px 32px rgba(234, 179, 8, 0.25);
 }
 
 .cardHead {

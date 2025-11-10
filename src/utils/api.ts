@@ -1,9 +1,9 @@
-import { getIdToken } from './firebase';
+import { getIdToken } from "./firebase";
 
-const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:3000";
 const API_KEY = import.meta.env.VITE_API_KEY;
 
-type AuthMode = 'none' | 'optional' | 'required';
+type AuthMode = "none" | "optional" | "required";
 
 type FetchOptions = RequestInit & {
   json?: unknown;
@@ -63,26 +63,26 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   const headers = new Headers(init.headers);
 
   if (json !== undefined) {
-    headers.set('Content-Type', 'application/json');
+    headers.set("Content-Type", "application/json");
   }
 
-  if (authMode !== 'none') {
+  if (authMode !== "none") {
     let token = await getIdToken();
     if (!token) {
       token = await getIdToken(true);
     }
 
     if (!token) {
-      if (authMode === 'required') {
-        throw new Error('Necesitás iniciar sesión para continuar.');
+      if (authMode === "required") {
+        throw new Error("Necesitás iniciar sesión para continuar.");
       }
     } else {
-      headers.set('Authorization', `Bearer ${token}`);
+      headers.set("Authorization", `Bearer ${token}`);
     }
   }
 
   if (API_KEY) {
-    headers.set('x-api-key', API_KEY);
+    headers.set("x-api-key", API_KEY);
   }
 
   const response = await fetch(url, {
@@ -113,10 +113,10 @@ export const api = {
     phone?: string | null;
     termsAcceptedAt?: string | null;
   }) {
-    return request<{ id: string }>(`/users`, {
-      method: 'POST',
+    return request<{ id: string }>("/users", {
+      method: "POST",
       json: payload,
-      authMode: 'required',
+      authMode: "required",
     });
   },
 
@@ -139,16 +139,16 @@ export const api = {
     },
   ) {
     return request(`/users/${userId}/profile`, {
-      method: 'PATCH',
+      method: "PATCH",
       json: payload,
-      authMode: 'required',
+      authMode: "required",
     });
   },
 
   async registerPurchase(userId: string) {
     return request<{ totalPurchases: number; unlockBonus: boolean }>(`/users/${userId}/purchases`, {
-      method: 'POST',
-      authMode: 'required',
+      method: "POST",
+      authMode: "required",
     });
   },
 
@@ -161,16 +161,24 @@ export const api = {
 
     const search = query.toString();
     return request<{ items: ApiUserListItem[]; total: number; skip: number; take: number }>(
-      `/users${search ? `?${search}` : ''}`,
-      { authMode: 'required' },
+      `/users${search ? `?${search}` : ""}`,
+      { authMode: "required" },
     );
   },
 
   async createOrder(payload: CreateOrderPayload) {
-    return request<ApiOrder>(`/orders`, {
-      method: 'POST',
+    return request<ApiOrder>("/orders", {
+      method: "POST",
       json: payload,
-      authMode: 'optional',
+      authMode: "optional",
+    });
+  },
+
+  async sendOrderEmail(payload: OrderConfirmationEmailPayload) {
+    return request<void>("/notifications/order-confirmation", {
+      method: "POST",
+      json: payload,
+      authMode: "optional",
     });
   },
 
@@ -183,14 +191,14 @@ export const api = {
 
     const search = query.toString();
     return request<{ items: ApiOrder[]; total: number; skip: number; take: number }>(
-      `/orders${search ? `?${search}` : ''}`,
-      { authMode: 'required' },
+      `/orders${search ? `?${search}` : ""}`,
+      { authMode: "required" },
     );
   },
 
   async getUserOrders(userId: string, take = 10) {
     return request<ApiOrder[]>(`/orders/user/${userId}?take=${take}`, {
-      authMode: 'required',
+      authMode: "required",
     });
   },
 
@@ -444,9 +452,38 @@ export const api = {
       return request<ApiMenuCategory[]>(`/menu/public`);
     },
   },
+
+  design: {
+    getVisualContent() {
+      return request<ApiDesignContentDocument>(`/design/content`, {
+        authMode: "required",
+      });
+    },
+
+    saveVisualContent(payload: ApiDesignContentPayload) {
+      return request<ApiDesignContentDocument>(`/design/content`, {
+        method: "PUT",
+        json: payload,
+        authMode: "required",
+      });
+    },
+  },
 };
 
 export type ApiUser = Awaited<ReturnType<typeof api.upsertUser>>;
+
+export type ApiDesignContentData = Record<string, unknown>;
+
+export type ApiDesignContentPayload = {
+  data: ApiDesignContentData;
+};
+
+export type ApiDesignContentDocument = {
+  id?: string;
+  data: ApiDesignContentData;
+  updatedAt?: string | null;
+  updatedBy?: string | null;
+};
 
 export type OrderStatus = 'DRAFT' | 'PENDING' | 'PREPARING' | 'CONFIRMED' | 'CANCELLED' | 'FULFILLED';
 
@@ -583,6 +620,65 @@ export type CreateOrderPayload = {
   discountTotal?: number;
   whatsappLink?: string;
   metadata?: Record<string, unknown>;
+};
+
+export type OrderConfirmationEmailItem = {
+  productId?: string;
+  label: string;
+  description?: string | null;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  side?: string | null;
+  type: 'combo' | 'extra';
+  originalUnitPrice?: number | null;
+  discountValue?: number | null;
+};
+
+export type OrderConfirmationEmailPayload = {
+  orderId?: string;
+  orderNumber?: number;
+  orderCode?: string;
+  channel: 'guest' | 'registered';
+  customer: {
+    name: string;
+    email: string;
+    phone?: string | null;
+    addressLine: string;
+    paymentMethod: string;
+  };
+  items: OrderConfirmationEmailItem[];
+  totals: {
+    subtotal: number;
+    subtotalLabel: string;
+    discountAmount?: number;
+    discountLabel?: string;
+    discountDescriptor?: string | null;
+    total: number;
+    totalLabel: string;
+  };
+  discount?: {
+    code: string;
+    label?: string | null;
+    description?: string | null;
+    amount: number;
+    origin?: string | null;
+  } | null;
+  metadata: {
+    acceptedUpsell: boolean;
+    guestCheckout: boolean;
+    source: 'web-checkout';
+    submittedAt: string;
+  };
+  message: {
+    whatsapp: string;
+    whatsappUrl: string;
+  };
+  template?: {
+    subject: string;
+    html: string;
+    text: string;
+  };
 };
 
 type ListOrdersParams = {
