@@ -38,6 +38,8 @@ const loadFirebaseApp = async () => {
   return firebaseAppPromise;
 };
 
+export const getFirebaseApp = async () => loadFirebaseApp();
+
 const loadAuthModule = async () => {
   if (!authModulePromise) {
     authModulePromise = import("firebase/auth");

@@ -5,6 +5,7 @@ import { formatCurrency } from "utils/orders";
 import publishStyles from "../../pages/admin/AdminPublish.module.css";
 import { Skeleton, SkeletonText } from "components/ui/Skeleton";
 import type { Audience } from "utils/constants";
+import { uploadDesignAsset } from "utils/storage";
 
 const FIELD_LIMITS = {
   title: 28,
@@ -1291,6 +1292,7 @@ type OptimizedImage = {
   width: number;
   height: number;
   quality: number;
+  blob: Blob;
 };
 
 const readBlobAsDataURL = (blob: Blob) =>
@@ -1399,7 +1401,18 @@ const optimizeImageFile = async (file: File): Promise<OptimizedImage> => {
     width,
     height,
     quality,
+    blob,
   };
+};
+
+const formatBytes = (value: number) => {
+  if (value < 1024) {
+    return `${value.toFixed(0)} B`;
+  }
+  if (value < 1024 * 1024) {
+    return `${(value / 1024).toFixed(1)} KB`;
+  }
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 };
 
 export function AdminPublishSection() {
@@ -2365,22 +2378,38 @@ export function AdminPublishSection() {
     setDesignFeedback(`${blueprint.itemLabel} agregado.`);
   };
 
-  const handleBlockImageFile = async (fieldId: string, file: File | null) => {
-    if (!file || !blockEditorState) {
+  const handleBlockImageFile = async (
+    fieldId: string,
+    file: File | null,
+    context: { blockId: DesignBlockId; itemId?: string },
+  ) => {
+    if (!file) {
       return;
     }
     if (!file.type.startsWith("image/")) {
       setDesignFeedback("Seleccioná un archivo de imagen (JPG, PNG, WebP).");
       return;
     }
+    if (file.size > MAX_RAW_IMAGE_SIZE) {
+      setDesignFeedback("La imagen pesa demasiado. Usá un archivo menor a 5 MB.");
+      return;
+    }
     try {
       setBlockImageUploadingField(fieldId);
+      setDesignFeedback("Procesando imagen…");
       const optimized = await optimizeImageFile(file);
-      handleBlockFieldChange(fieldId, optimized.dataUrl);
-      setDesignFeedback("Imagen optimizada para el wireframe.");
+      setDesignFeedback(`Subiendo imagen (${formatBytes(optimized.optimizedBytes)})…`);
+      const result = await uploadDesignAsset(optimized.blob, {
+        blockId: context.blockId,
+        itemId: context.itemId,
+        contentType: optimized.blob.type,
+      });
+      handleBlockFieldChange(fieldId, result.url);
+      setDesignFeedback("Imagen actualizada correctamente.");
     } catch (error) {
       console.error(error);
-      setDesignFeedback("No pudimos procesar la imagen seleccionada.");
+      const message = error instanceof Error ? error.message : "No pudimos procesar la imagen seleccionada.";
+      setDesignFeedback(message);
     } finally {
       setBlockImageUploadingField((current) => (current === fieldId ? null : current));
     }
@@ -2959,6 +2988,7 @@ export function AdminPublishSection() {
                   const metrics = field.kind === "text" || field.kind === "textarea" || field.kind === "badge"
                     ? getCharMetrics(value, limit)
                     : null;
+                  const uploadContext = { blockId: blockEditorState.blockId, itemId: blockEditorState.itemId };
 
                   if (field.kind === "image") {
                     return (
@@ -2983,7 +3013,7 @@ export function AdminPublishSection() {
                               className={publishStyles.designBuilderImageInput}
                               onChange={(event) => {
                                 const file = event.target.files?.[0] ?? null;
-                                handleBlockImageFile(field.id, file);
+                                handleBlockImageFile(field.id, file, uploadContext);
                                 event.target.value = "";
                               }}
                             />
@@ -2993,7 +3023,7 @@ export function AdminPublishSection() {
                               onClick={() => blockImageInputRefs.current[field.id]?.click()}
                             >
                               <Camera size={16} />
-                              {blockImageUploadingField === field.id ? "Procesando…" : "Tomar / subir"}
+                              {blockImageUploadingField === field.id ? "Subiendo…" : "Tomar / subir"}
                             </button>
                             {value && (
                               <button
@@ -3005,7 +3035,10 @@ export function AdminPublishSection() {
                               </button>
                             )}
                           </div>
-                        </div>
+                          </div>
+                        {blockImageUploadingField === field.id && (
+                          <span className={publishStyles.designBuilderHint}>Subiendo imagen…</span>
+                        )}
                         {value && (
                           <div className={publishStyles.designBuilderImagePreview}>
                             <img src={value} alt={field.label} />
