@@ -103,6 +103,26 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   return (await response.json()) as T;
 }
 
+export type ApiPublishLogEntry = {
+  id: string;
+  publishedAt: string;
+  publishedBy: string | null;
+  menuVersion?: string | null;
+  menuSummary: {
+    categories: number;
+    products: number;
+  };
+};
+
+export type ApiPublishMeta = {
+  lastMenuVersion?: string | null;
+};
+
+export type ApiPublishStatus = {
+  history: ApiPublishLogEntry[];
+  meta: ApiPublishMeta;
+};
+
 export const api = {
   async upsertUser(payload: {
     email: string;
@@ -456,12 +476,26 @@ export const api = {
   design: {
     getVisualContent() {
       return request<ApiDesignContentDocument>(`/design/content`, {
-        authMode: "required",
+        authMode: "optional",
       });
     },
 
     saveVisualContent(payload: ApiDesignContentPayload) {
       return request<ApiDesignContentDocument>(`/design/content`, {
+        method: "PUT",
+        json: payload,
+        authMode: "required",
+      });
+    },
+
+    getPublishStatus() {
+      return request<ApiPublishStatus>(`/design/publish-status`, {
+        authMode: "optional",
+      });
+    },
+
+    updatePublishStatus(payload: { menuVersion: string | null; menuSummary: ApiPublishStatus["history"][number]["menuSummary"] }) {
+      return request<ApiPublishStatus>(`/design/publish-status`, {
         method: "PUT",
         json: payload,
         authMode: "required",

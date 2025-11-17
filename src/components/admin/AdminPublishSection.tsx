@@ -1,11 +1,21 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Camera, Edit3 } from "lucide-react";
+import { Camera, Edit3, Eye, EyeOff, Trash2 } from "lucide-react";
 import { api, type ApiMenuCategory, type ApiMenuItem } from "utils/api";
 import { formatCurrency } from "utils/orders";
 import publishStyles from "../../pages/admin/AdminPublish.module.css";
 import { Skeleton, SkeletonText } from "components/ui/Skeleton";
 import type { Audience } from "utils/constants";
-import { uploadDesignAsset } from "utils/storage";
+import { uploadDesignAssetToSupabase } from "utils/supabaseStorage";
+import { useAuth } from "hooks/useAuth";
+import {
+  buildPublishPayload,
+  emitPublishStatusUpdate,
+  getLatestMenuUpdate,
+  type PublishLogEntry,
+  type PublishMetaState,
+} from "utils/publishStatus";
+
+const MENU_SLUG_DATALIST_ID = "menu-product-slugs";
 
 const FIELD_LIMITS = {
   title: 28,
@@ -281,6 +291,24 @@ const resolveMenuSection = (category: ApiMenuCategory | null | undefined): MenuV
   return resolveCategoryKind(category);
 };
 
+const resolveDesignTargetForCategory = (category: ApiMenuCategory | null | undefined): DesignBlockId | null => {
+  if (!category) {
+    return null;
+  }
+  const slug = normalizeText(category.slug);
+  const name = normalizeText(category.name);
+  if (DEAL_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword))) {
+    return "deals";
+  }
+  if (COMBO_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword))) {
+    return "menu-skeleton";
+  }
+  if (EXTRAS_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword))) {
+    return "menu-extras";
+  }
+  return null;
+};
+
 const MAX_RAW_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
 const MAX_OPTIMIZED_IMAGE_SIZE = 65 * 1024; // ~65 KB
 const MAX_BASE64_LENGTH = 96_000;
@@ -428,6 +456,7 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
           compareAtPrice: "29990",
           badge: "Nuevo",
           imageUrl: "",
+          productSlug: "",
         },
         {
           title: "Medio pollo + papas",
@@ -436,6 +465,7 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
           compareAtPrice: "14990",
           badge: "Popular",
           imageUrl: "",
+          productSlug: "",
         },
         {
           title: "Alitas crispy",
@@ -444,6 +474,7 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
           compareAtPrice: "13990",
           badge: "",
           imageUrl: "",
+          productSlug: "",
         },
         {
           title: "Sandwich XL",
@@ -452,6 +483,7 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
           compareAtPrice: "11990",
           badge: "Promo",
           imageUrl: "",
+          productSlug: "",
         },
       ],
     },
@@ -462,6 +494,13 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
       { id: "price", label: "Precio", kind: "price" },
       { id: "compareAtPrice", label: "Precio anterior (tachado)", kind: "price" },
       { id: "badge", label: "Etiqueta / badge", kind: "badge", maxLength: FIELD_LIMITS.badge },
+      {
+        id: "productSlug",
+        label: "Slug del producto (opcional)",
+        kind: "text",
+        maxLength: 64,
+        placeholder: "combo-familiar",
+      },
     ],
   },
   {
@@ -526,7 +565,7 @@ const DESIGN_BLOCKS: BlockBlueprint[] = [
         },
         {
           title: "Combo Amigos",
-          description: "2 pollos + papas XL",
+          description: "Arte a medida",
           price: "34990",
           compareAtPrice: "38990",
           badge: "Nuevo",
@@ -672,6 +711,319 @@ const createDefaultDesignContent = (): DesignContentState => {
 };
 
 const DESIGN_STORAGE_KEY = "admin.designContent";
+
+const DEAL_CATEGORY_KEYWORDS = ["oferta", "ofertas", "promo", "promoción", "promocion", "destacado", "destacadas"];
+const COMBO_CATEGORY_KEYWORDS = ["combo", "combos", "principal", "familia", "menu", "menú"];
+const EXTRAS_CATEGORY_KEYWORDS = ["extra", "extras", "topping", "toppings", "adicional", "adicionales", "salsa", "salsas"];
+
+const normalizeText = (value?: string | null) => value?.toLowerCase().trim() ?? "";
+
+const formatPriceField = (value?: number | string | null) => {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric)) {
+    return "";
+  }
+  return Math.round(numeric).toString();
+};
+
+const pickDealsCategory = (categories: ApiMenuCategory[]): ApiMenuCategory | null => {
+  if (!categories.length) {
+    return null;
+  }
+  const ordered = [...categories].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  const keywordMatch =
+    ordered.find((category) => {
+      const slug = normalizeText(category.slug);
+      const name = normalizeText(category.name);
+      return DEAL_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword));
+    }) ?? null;
+  if (keywordMatch && keywordMatch.items?.length) {
+    return keywordMatch;
+  }
+  return ordered.find((category) => category.items?.length) ?? null;
+};
+
+const buildDealsBlockFromCategory = (
+  category: ApiMenuCategory,
+  blueprint: CollectionBlockBlueprint,
+  currentMeta?: BlockFieldValues,
+) => {
+  const items = (category.items ?? [])
+    .filter((item) => item.isVisible)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .slice(0, blueprint.maxItems)
+    .map<DesignCollectionItem>((item) => ({
+      id: `deal-${item.id}`,
+      values: {
+        imageUrl: item.imageUrl ?? "",
+        title: clampText(item.name ?? "", FIELD_LIMITS.title),
+        description: clampText(item.description ?? "", FIELD_LIMITS.description),
+        price: formatPriceField(item.basePrice),
+        compareAtPrice: formatPriceField(item.originalPrice),
+        badge: clampText(item.badgeLabel ?? "", FIELD_LIMITS.badge),
+        productSlug: item.slug ?? "",
+      },
+    }));
+
+  if (items.length < blueprint.minItems) {
+    return null;
+  }
+
+  const meta: BlockFieldValues = {
+    title: category.heroTitle ?? category.name ?? currentMeta?.title ?? "Ofertas",
+    body: category.heroSubtitle ?? category.description ?? currentMeta?.body ?? "",
+    action: currentMeta?.action ?? "Ver todo",
+  };
+
+  return { meta, items };
+};
+
+const recordsEqual = (a?: BlockFieldValues, b?: BlockFieldValues) => {
+  const aKeys = a ? Object.keys(a) : [];
+  const bKeys = b ? Object.keys(b) : [];
+  if (aKeys.length !== bKeys.length) {
+    return false;
+  }
+  return aKeys.every((key) => {
+    const typedKey = key as BlockFieldId;
+    return (a?.[typedKey] ?? "") === (b?.[typedKey] ?? "");
+  });
+};
+
+const arraysEqual = (current: DesignCollectionItem[], next: DesignCollectionItem[]) => {
+  if (current.length !== next.length) {
+    return false;
+  }
+  return current.every((item, index) => {
+    const candidate = next[index];
+    if (!candidate) {
+      return false;
+    }
+    if (item.id !== candidate.id) {
+      return false;
+    }
+    const keys = new Set([...Object.keys(item.values), ...Object.keys(candidate.values)]);
+    for (const key of keys) {
+      if ((item.values[key] ?? "") !== (candidate.values[key] ?? "")) {
+        return false;
+      }
+    }
+    return true;
+  });
+};
+
+const synchronizeDealsBlockWithCatalog = (
+  state: DesignContentState,
+  categories: ApiMenuCategory[],
+): DesignContentState => {
+  const block = BLOCK_BLUEPRINT_MAP.deals;
+  if (!block || block.kind !== "collection") {
+    return state;
+  }
+  const dealsState = state.deals;
+  if (!dealsState || dealsState.kind !== "collection") {
+    return state;
+  }
+
+  const hasLinkedItems = dealsState.items.some(
+    (item) => item.values.productSlug && item.values.productSlug.trim().length > 0,
+  );
+  if (hasLinkedItems) {
+    return state;
+  }
+
+  const category = pickDealsCategory(categories);
+  if (!category) {
+    return state;
+  }
+
+  const derived = buildDealsBlockFromCategory(category, block, dealsState.meta);
+  if (!derived) {
+    return state;
+  }
+
+  const sameMeta = recordsEqual(dealsState.meta, derived.meta);
+  const sameItems = arraysEqual(dealsState.items, derived.items);
+  if (sameMeta && sameItems) {
+    return state;
+  }
+
+  return {
+    ...state,
+    deals: {
+      kind: "collection",
+      meta: derived.meta,
+      items: derived.items,
+    },
+  };
+};
+
+const pickPrimaryCombosCategory = (categories: ApiMenuCategory[]): ApiMenuCategory | null => {
+  if (!categories.length) {
+    return null;
+  }
+  const ordered = [...categories]
+    .filter((category) => category.items?.length)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  if (!ordered.length) {
+    return null;
+  }
+  const keywordMatch =
+    ordered.find((category) => {
+      const slug = normalizeText(category.slug);
+      const name = normalizeText(category.name);
+      return COMBO_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword));
+    }) ?? null;
+  return keywordMatch ?? ordered[0];
+};
+
+const pickExtrasCategory = (categories: ApiMenuCategory[]): ApiMenuCategory | null => {
+  const candidates = categories
+    .filter((category) => category.items?.length)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+  return (
+    candidates.find((category) => {
+      const slug = normalizeText(category.slug);
+      const name = normalizeText(category.name);
+      return EXTRAS_CATEGORY_KEYWORDS.some((keyword) => slug.includes(keyword) || name.includes(keyword));
+    }) ?? null
+  );
+};
+
+const buildMenuCombosBlockFromCategory = (
+  category: ApiMenuCategory,
+  blueprint: CollectionBlockBlueprint,
+  currentMeta?: BlockFieldValues,
+) => {
+  const items = (category.items ?? [])
+    .filter((item) => item.isVisible)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .slice(0, blueprint.maxItems)
+    .map<DesignCollectionItem>((item) => ({
+      id: `combo-${item.id}`,
+      values: {
+        imageUrl: item.imageUrl ?? "",
+        title: clampText(item.name ?? "", FIELD_LIMITS.title),
+        description: clampText(item.description ?? "", FIELD_LIMITS.description),
+        price: formatPriceField(item.basePrice),
+        compareAtPrice: formatPriceField(item.originalPrice),
+        badge: clampText(item.badgeLabel ?? "", FIELD_LIMITS.badge),
+      },
+    }));
+
+  if (items.length < blueprint.minItems) {
+    return null;
+  }
+
+  const meta: BlockFieldValues = {
+    title: category.heroTitle ?? category.name ?? currentMeta?.title ?? "Combos destacados",
+    body: category.heroSubtitle ?? category.description ?? currentMeta?.body ?? "Elegí tu combo favorito",
+  };
+
+  return { meta, items };
+};
+
+const buildMenuExtrasBlockFromCategory = (
+  category: ApiMenuCategory,
+  blueprint: CollectionBlockBlueprint,
+  currentMeta?: BlockFieldValues,
+) => {
+  const items = (category.items ?? [])
+    .filter((item) => item.isVisible)
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .slice(0, blueprint.maxItems)
+    .map<DesignCollectionItem>((item) => ({
+      id: `extra-${item.id}`,
+      values: {
+        title: clampText(item.name ?? "", FIELD_LIMITS.title),
+        description: clampText(item.description ?? "", FIELD_LIMITS.description),
+        price: formatPriceField(item.basePrice),
+      },
+    }));
+
+  if (items.length < blueprint.minItems) {
+    return null;
+  }
+
+  const meta: BlockFieldValues = {
+    title: currentMeta?.title ?? category.heroTitle ?? category.name ?? "Extras y toppings",
+  };
+
+  return { meta, items };
+};
+
+const synchronizeMenuCombosBlockWithCatalog = (
+  state: DesignContentState,
+  categories: ApiMenuCategory[],
+): DesignContentState => {
+  const block = BLOCK_BLUEPRINT_MAP["menu-skeleton"];
+  const combosState = state["menu-skeleton"];
+  if (!block || block.kind !== "collection" || !combosState || combosState.kind !== "collection") {
+    return state;
+  }
+  const category = pickPrimaryCombosCategory(categories);
+  if (!category) {
+    return state;
+  }
+  const derived = buildMenuCombosBlockFromCategory(category, block, combosState.meta);
+  if (!derived) {
+    return state;
+  }
+  const sameMeta = recordsEqual(combosState.meta, derived.meta);
+  const sameItems = arraysEqual(combosState.items, derived.items);
+  if (sameMeta && sameItems) {
+    return state;
+  }
+  return {
+    ...state,
+    "menu-skeleton": {
+      kind: "collection",
+      meta: derived.meta,
+      items: derived.items,
+    },
+  };
+};
+
+const synchronizeMenuExtrasBlockWithCatalog = (
+  state: DesignContentState,
+  categories: ApiMenuCategory[],
+): DesignContentState => {
+  const block = BLOCK_BLUEPRINT_MAP["menu-extras"];
+  const extrasState = state["menu-extras"];
+  if (!block || block.kind !== "collection" || !extrasState || extrasState.kind !== "collection") {
+    return state;
+  }
+  const category = pickExtrasCategory(categories);
+  if (!category) {
+    return state;
+  }
+  const derived = buildMenuExtrasBlockFromCategory(category, block, extrasState.meta);
+  if (!derived) {
+    return state;
+  }
+  const sameMeta = recordsEqual(extrasState.meta, derived.meta);
+  const sameItems = arraysEqual(extrasState.items, derived.items);
+  if (sameMeta && sameItems) {
+    return state;
+  }
+  return {
+    ...state,
+    "menu-extras": {
+      kind: "collection",
+      meta: derived.meta,
+      items: derived.items,
+    },
+  };
+};
+
+const synchronizeDesignWithCatalog = (state: DesignContentState, categories: ApiMenuCategory[]) => {
+  const afterDeals = synchronizeDealsBlockWithCatalog(state, categories);
+  const afterCombos = synchronizeMenuCombosBlockWithCatalog(afterDeals, categories);
+  return synchronizeMenuExtrasBlockWithCatalog(afterCombos, categories);
+};
 
 const sanitizeSingleState = (block: SingleBlockBlueprint, stored?: StoredDesignContent[keyof StoredDesignContent]): DesignSingleBlockState => {
   const baseValues = block.fields.reduce<BlockFieldValues>((acc, fieldId) => {
@@ -1416,6 +1768,7 @@ const formatBytes = (value: number) => {
 };
 
 export function AdminPublishSection() {
+  const { user } = useAuth();
   const [menuCategories, setMenuCategories] = useState<ApiMenuCategory[]>([]);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuRefreshing, setMenuRefreshing] = useState(false);
@@ -1450,11 +1803,20 @@ export function AdminPublishSection() {
   const [designContentReady, setDesignContentReady] = useState(false);
   const [designInitialLoading, setDesignInitialLoading] = useState(true);
   const [designLoadError, setDesignLoadError] = useState<string | null>(null);
-  const [designSaving, setDesignSaving] = useState(false);
-  const [designSaveError, setDesignSaveError] = useState<string | null>(null);
-  const designSaveTimeout = useRef<number | null>(null);
-  const skipNextDesignSave = useRef(true);
+  const [designPublishing, setDesignPublishing] = useState(false);
+  const [designPublishError, setDesignPublishError] = useState<string | null>(null);
+  const [designHasUnpublishedChanges, setDesignHasUnpublishedChanges] = useState(false);
+  const [designMetadata, setDesignMetadata] = useState<{ updatedAt?: string | null; updatedBy?: string | null } | null>(
+    null,
+  );
+  const [publishHistory, setPublishHistory] = useState<PublishLogEntry[]>([]);
+  const [publishMeta, setPublishMeta] = useState<PublishMetaState>({});
+  const [publishStatusLoading, setPublishStatusLoading] = useState(true);
+  const [publishStatusError, setPublishStatusError] = useState<string | null>(null);
   const designContentRef = useRef(designContent);
+  const designSectionRef = useRef<HTMLElement | null>(null);
+  const designPublishedSnapshotRef = useRef<string | null>(null);
+  const designDraftSnapshotRef = useRef<string | null>(null);
   const componentMountedRef = useRef(true);
 
   const titleMetrics = useMemo(() => getCharMetrics(itemDraft.name, FIELD_LIMITS.title), [itemDraft.name]);
@@ -1483,9 +1845,6 @@ export function AdminPublishSection() {
   useEffect(() => {
     return () => {
       componentMountedRef.current = false;
-      if (designSaveTimeout.current) {
-        window.clearTimeout(designSaveTimeout.current);
-      }
     };
   }, []);
 
@@ -1514,6 +1873,12 @@ export function AdminPublishSection() {
     }
   }, [itemDraft.metadata]);
 
+  const updateDraftSnapshot = useCallback((state: DesignContentState) => {
+    const snapshot = JSON.stringify(serializeDesignContent(state));
+    designDraftSnapshotRef.current = snapshot;
+    setDesignHasUnpublishedChanges(snapshot !== designPublishedSnapshotRef.current);
+  }, []);
+
   const loadMenuCatalog = useCallback(
     async (mode: "initial" | "refresh" = "initial") => {
       if (mode === "initial") {
@@ -1526,6 +1891,7 @@ export function AdminPublishSection() {
         const categories = await api.menu.listCategories(true);
         setMenuCategories(categories);
         setMenuError(null);
+        setDesignContent((current) => synchronizeDesignWithCatalog(current, categories));
         setSelectedCategoryId((current) => {
           if (!categories.length) {
             return null;
@@ -1562,10 +1928,19 @@ export function AdminPublishSection() {
       }
       if (document?.data && typeof document.data === "object") {
         const hydrated = hydrateDesignContent(document.data as StoredDesignContent);
+        const serialized = JSON.stringify(serializeDesignContent(hydrated));
         setDesignContent(hydrated);
         persistDesignContent(hydrated);
+        designPublishedSnapshotRef.current = serialized;
+        designDraftSnapshotRef.current = serialized;
+        setDesignHasUnpublishedChanges(false);
+        setDesignMetadata({ updatedAt: document.updatedAt ?? null, updatedBy: document.updatedBy ?? null });
+      } else {
+        designPublishedSnapshotRef.current = null;
+        setDesignMetadata(null);
       }
       setDesignLoadError(null);
+      setDesignPublishError(null);
     } catch (error) {
       if (!componentMountedRef.current) {
         return;
@@ -1579,35 +1954,8 @@ export function AdminPublishSection() {
       }
       setDesignInitialLoading(false);
       setDesignContentReady(true);
-      skipNextDesignSave.current = true;
     }
   }, []);
-
-  const pushDesignContent = useCallback(async () => {
-    try {
-      setDesignSaving(true);
-      await api.design.saveVisualContent({ data: serializeDesignContent(designContentRef.current) });
-      if (componentMountedRef.current) {
-        setDesignSaveError(null);
-      }
-    } catch (error) {
-      if (!componentMountedRef.current) {
-        return;
-      }
-      console.error(error);
-      const message = error instanceof Error ? error.message : "No pudimos guardar los cambios.";
-      setDesignSaveError(message);
-      throw error;
-    } finally {
-      if (componentMountedRef.current) {
-        setDesignSaving(false);
-      }
-    }
-  }, []);
-
-  const handleRetryDesignSave = useCallback(() => {
-    pushDesignContent().catch(() => undefined);
-  }, [pushDesignContent]);
 
   const handleReloadDesignContent = useCallback(() => {
     fetchDesignContent();
@@ -1617,28 +1965,116 @@ export function AdminPublishSection() {
     fetchDesignContent();
   }, [fetchDesignContent]);
 
+useEffect(() => {
+  if (!designContentReady) {
+    return;
+  }
+  persistDesignContent(designContent);
+  updateDraftSnapshot(designContent);
+}, [designContent, designContentReady, updateDraftSnapshot]);
+
   useEffect(() => {
-    if (!designContentReady) {
-      return;
-    }
-    persistDesignContent(designContent);
-    if (skipNextDesignSave.current) {
-      skipNextDesignSave.current = false;
-      return;
-    }
-    if (designSaveTimeout.current) {
-      window.clearTimeout(designSaveTimeout.current);
-    }
-    designSaveTimeout.current = window.setTimeout(() => {
-      pushDesignContent().catch(() => undefined);
-    }, 800);
-    return () => {
-      if (designSaveTimeout.current) {
-        window.clearTimeout(designSaveTimeout.current);
-        designSaveTimeout.current = null;
+    let mounted = true;
+    const loadStatus = async () => {
+      try {
+        setPublishStatusLoading(true);
+        const status = await api.design.getPublishStatus();
+        if (!mounted) {
+          return;
+        }
+        setPublishHistory(status.history ?? []);
+        setPublishMeta(status.meta ?? {});
+        setPublishStatusError(null);
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        console.error(error);
+        setPublishStatusError("No pudimos cargar el historial de publicaciones.");
+      } finally {
+        if (mounted) {
+          setPublishStatusLoading(false);
+        }
       }
     };
-  }, [designContent, designContentReady, pushDesignContent]);
+
+    loadStatus().catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const menuSlugLookup = useMemo(() => {
+    const map = new Map<string, { label: string; isVisible: boolean }>();
+    menuCategories.forEach((category) => {
+      category.items.forEach((item) => {
+        if (!item.slug) {
+          return;
+        }
+        map.set(item.slug, {
+          label: `${item.name} · ${category.name}`,
+          isVisible: item.isVisible,
+        });
+      });
+    });
+    return map;
+  }, [menuCategories]);
+
+  const menuSlugOptions = useMemo(
+    () => Array.from(menuSlugLookup.entries()).map(([slug, meta]) => ({ slug, ...meta })),
+    [menuSlugLookup],
+  );
+
+  const latestMenuUpdate = useMemo(() => getLatestMenuUpdate(menuCategories), [menuCategories]);
+
+  const publishedByLabel = useMemo(() => user?.displayName ?? user?.email ?? "Admin", [user?.displayName, user?.email]);
+
+  const handlePublishDesign = useCallback(async () => {
+    if (designPublishing || !designContentReady) {
+      return;
+    }
+    try {
+      setDesignPublishing(true);
+      setDesignPublishError(null);
+      const payload = serializeDesignContent(designContentRef.current);
+      const document = await api.design.saveVisualContent({ data: payload });
+      if (!componentMountedRef.current) {
+        return;
+      }
+      const serialized = JSON.stringify(payload);
+      designPublishedSnapshotRef.current = serialized;
+      designDraftSnapshotRef.current = serialized;
+      setDesignHasUnpublishedChanges(false);
+      setDesignMetadata({
+        updatedAt: document?.updatedAt ?? new Date().toISOString(),
+        updatedBy: document?.updatedBy ?? publishedByLabel,
+      });
+      const effectiveMenuVersion = latestMenuUpdate ?? new Date().toISOString();
+      const publishPayload = buildPublishPayload(menuCategories, latestMenuUpdate ?? effectiveMenuVersion);
+      try {
+        const status = await api.design.updatePublishStatus(publishPayload);
+        setPublishHistory(status.history ?? []);
+        setPublishMeta(status.meta ?? {});
+        emitPublishStatusUpdate({ history: status.history ?? [], meta: status.meta ?? {} });
+        setPublishStatusError(null);
+      } catch (statusError) {
+        console.error(statusError);
+        setPublishStatusError("No pudimos registrar la publicación, pero el diseño se guardó.");
+      }
+      setDesignFeedback("Cambios publicados en la home.");
+    } catch (error) {
+      if (!componentMountedRef.current) {
+        return;
+      }
+      console.error(error);
+      const message = error instanceof Error ? error.message : "No pudimos publicar los cambios.";
+      setDesignPublishError(message);
+    } finally {
+      if (componentMountedRef.current) {
+        setDesignPublishing(false);
+      }
+    }
+  }, [designContentReady, designPublishing, latestMenuUpdate, menuCategories, publishedByLabel]);
 
   useEffect(() => {
     if (!menuInitialized) {
@@ -1663,6 +2099,84 @@ export function AdminPublishSection() {
 
   const visibleCount = currentCategory ? currentCategory.items.filter((item) => item.isVisible).length : 0;
   const totalCount = currentCategory?.items.length ?? 0;
+
+  const lastPublishedLabel = useMemo(() => {
+    if (!designMetadata?.updatedAt) {
+      return "Aún no publicaste el home";
+    }
+    try {
+      const formatter = new Intl.DateTimeFormat("es-AR", { dateStyle: "medium", timeStyle: "short" });
+      return formatter.format(new Date(designMetadata.updatedAt));
+    } catch (error) {
+      console.warn("No pudimos formatear la fecha de publicación", error);
+      return "Fecha no disponible";
+    }
+  }, [designMetadata]);
+
+  const designStatusLabel = designPublishing
+    ? "Publicando cambios…"
+    : designHasUnpublishedChanges
+    ? "Hay cambios sin publicar"
+    : "Home sincronizada con el público";
+
+  const lastMenuPublishVersion = publishMeta.lastMenuVersion ?? null;
+  const menuChangesPending = useMemo(() => {
+    if (!latestMenuUpdate) {
+      return false;
+    }
+    if (!lastMenuPublishVersion) {
+      return true;
+    }
+    const latest = Date.parse(latestMenuUpdate);
+    const published = Date.parse(lastMenuPublishVersion);
+    if (Number.isNaN(latest)) {
+      return false;
+    }
+    if (Number.isNaN(published)) {
+      return true;
+    }
+    return latest > published;
+  }, [latestMenuUpdate, lastMenuPublishVersion]);
+
+  const canPublishDesign = (designHasUnpublishedChanges || menuChangesPending) && !designPublishing && designContentReady;
+
+  const globalPending = menuChangesPending || designHasUnpublishedChanges;
+  const globalStatusLabel = designPublishing
+    ? "Publicando…"
+    : globalPending
+    ? "Cambios pendientes"
+    : "Publicado para clientes";
+  const globalStatusHelper = designPublishing
+    ? "Estamos sincronizando el home y el menú con el público."
+    : globalPending
+      ? "Guardá y publicá para que el sitio muestre los últimos cambios."
+      : "El público está viendo la última versión publicada.";
+
+  const publishStateClassName = `${publishStyles.designBuilderPublishState}${
+    globalPending ? ` ${publishStyles.designBuilderPublishStatePending}` : ""
+  }`;
+
+  const publishButtonLabel = designPublishing
+    ? "Publicando…"
+    : globalPending
+    ? "Publicar sitio"
+    : "Publicado";
+
+  const historyFormatter = useMemo(
+    () => new Intl.DateTimeFormat("es-AR", { dateStyle: "short", timeStyle: "short" }),
+    [],
+  );
+
+  const formatHistoryDate = useCallback(
+    (value: string) => {
+      try {
+        return historyFormatter.format(new Date(value));
+      } catch (error) {
+        return value;
+      }
+    },
+    [historyFormatter],
+  );
 
   const handleRefreshMenu = () => {
     loadMenuCatalog("refresh").catch(() => void 0);
@@ -1736,7 +2250,18 @@ export function AdminPublishSection() {
 
       try {
         setImageProcessing(true);
+        setImageError(null);
+        setMenuFeedback({ kind: "success", message: "Procesando imagen…" });
         const optimized = await optimizeImageFile(file);
+        setMenuFeedback({
+          kind: "success",
+          message: `Subiendo ${formatBytes(optimized.optimizedBytes)}…`,
+        });
+        const uploadResult = await uploadDesignAssetToSupabase(optimized.blob, {
+          blockId: "catalog",
+          itemId: editingItemId ?? "draft",
+          contentType: optimized.blob.type,
+        });
 
         setItemDraft((prev) => {
           const metadata = { ...(prev.metadata ?? {}) };
@@ -1746,24 +2271,23 @@ export function AdminPublishSection() {
           metadata.imageDimensions = `${optimized.width}x${optimized.height}`;
           metadata.imageQuality = Number(optimized.quality.toFixed(2));
           metadata.imageType = file.type;
-          metadata.imageMime = "image/webp";
+          metadata.imageMime = optimized.blob.type || "image/webp";
+          metadata.imageStoragePath = uploadResult.path;
 
           return {
             ...prev,
-            imageUrl: optimized.dataUrl,
+            imageUrl: uploadResult.url,
             metadata,
           };
         });
 
-        setImageError(null);
         setImageInfo({
           original: file.size,
           optimized: optimized.optimizedBytes,
           dimensions: `${optimized.width}×${optimized.height}`,
         });
 
-        const optimizedKb = (optimized.optimizedBytes / 1024).toFixed(1);
-        setMenuFeedback({ kind: "success", message: `Imagen optimizada a ${optimizedKb} KB.` });
+        setMenuFeedback({ kind: "success", message: "Imagen optimizada y subida correctamente." });
       } catch (error) {
         console.error(error);
         const message = error instanceof Error ? error.message : "No pudimos procesar la imagen seleccionada.";
@@ -1778,6 +2302,7 @@ export function AdminPublishSection() {
           delete metadata.imageQuality;
           delete metadata.imageType;
           delete metadata.imageMime;
+          delete metadata.imageStoragePath;
           return {
             ...prev,
             imageUrl: prev.imageUrl,
@@ -1789,7 +2314,7 @@ export function AdminPublishSection() {
         setImageProcessing(false);
       }
     },
-    [],
+    [editingItemId],
   );
 
   const handleClearImage = () => {
@@ -1802,6 +2327,7 @@ export function AdminPublishSection() {
       delete metadata.imageQuality;
       delete metadata.imageType;
       delete metadata.imageMime;
+      delete metadata.imageStoragePath;
       return {
         ...prev,
         imageUrl: "",
@@ -2225,6 +2751,13 @@ export function AdminPublishSection() {
     }
   };
 
+  const focusDesignAndScroll = (blockId: DesignBlockId) => {
+    focusDesignBlock(blockId);
+    if (designSectionRef.current) {
+      designSectionRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  };
+
   const handleSelectPage = (page: DesignPageId) => {
     setSelectedPage(page);
     const firstBlock = PAGE_LAYOUTS[page]?.[0];
@@ -2399,7 +2932,8 @@ export function AdminPublishSection() {
       setDesignFeedback("Procesando imagen…");
       const optimized = await optimizeImageFile(file);
       setDesignFeedback(`Subiendo imagen (${formatBytes(optimized.optimizedBytes)})…`);
-      const result = await uploadDesignAsset(optimized.blob, {
+      const result = await uploadDesignAssetToSupabase(optimized.blob, {
+
         blockId: context.blockId,
         itemId: context.itemId,
         contentType: optimized.blob.type,
@@ -2511,6 +3045,445 @@ export function AdminPublishSection() {
 
   return (
     <>
+      {menuSlugOptions.length > 0 && (
+        <datalist id={MENU_SLUG_DATALIST_ID}>
+          {menuSlugOptions.map((option) => (
+            <option key={option.slug} value={option.slug}>
+              {option.label}
+            </option>
+          ))}
+        </datalist>
+      )}
+      <div className={publishStyles.publishLayout}>
+        <section className={publishStyles.publishHero}>
+          <div>
+            <p className={publishStyles.publishHeroEyebrow}>Panel “ArtisLeona”</p>
+            <h1>Publicá promos y ofertas</h1>
+            <p>Mirás el wireframe, cambiás el catálogo y publicás en un toque.</p>
+          </div>
+          <div className={publishStyles.publishHeroShortcuts}>
+            {["Pedidos", "Clientes", "Descuentos", "Publicar"].map((label) => (
+              <button key={label} type="button" className="chip-action chip-action--neutral" disabled={label === "Publicar"}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section ref={designSectionRef} className={publishStyles.designViewport}>
+          <div className={publishStyles.designViewportHeader}>
+            <div>
+              <p className={publishStyles.sectionEyebrow}>Paso 1 · Wireframe</p>
+              <h2>Revisá cómo se ve</h2>
+            </div>
+            <div className={publishStyles.designTabs}>
+              {DESIGN_PAGES.map((page) => (
+                <button
+                  key={`tab-${page.id}`}
+                  type="button"
+                  className={`${publishStyles.designTab}${selectedPage === page.id ? ` ${publishStyles.designTabActive}` : ""}`}
+                  onClick={() => handleSelectPage(page.id)}
+                >
+                  {page.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <section className={publishStyles.designBuilder}>
+            <div className={publishStyles.publishStatusCard}>
+              <div>
+                <span
+                  className={`${publishStyles.publishStatusPill}${designPublishing ? ` ${publishStyles.publishStatusPillBusy}` : globalPending ? ` ${publishStyles.publishStatusPillPending}` : ` ${publishStyles.publishStatusPillReady}`}`}
+                >
+                  {globalStatusLabel}
+                </span>
+                <p className={publishStyles.publishStatusHelper}>{globalStatusHelper}</p>
+                {publishStatusLoading && <small>Cargando historial…</small>}
+                {publishStatusError && <small className={publishStyles.publishStatusError}>{publishStatusError}</small>}
+                <small className={publishStyles.publishStatusMeta}>Última publicación · {lastPublishedLabel}</small>
+              </div>
+              <div className={publishStyles.publishHistoryTimeline}>
+                <p className={publishStyles.publishHistoryLabel}>Historial rápido</p>
+                {publishHistory.length === 0 ? (
+                  <p>Sin publicaciones registradas todavía.</p>
+                ) : (
+                  <ul>
+                    {publishHistory.slice(0, 4).map((entry) => (
+                      <li key={entry.id}>
+                        <div className={publishStyles.publishHistoryDot} aria-hidden="true" />
+                        <div>
+                          <strong>{formatHistoryDate(entry.publishedAt)}</strong>
+                          <span>{entry.publishedBy ?? "Sin identificar"}</span>
+                          <small>
+                            {entry.menuSummary.categories} secciones · {entry.menuSummary.products} productos
+                          </small>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <header className={publishStyles.designBuilderHeader}>
+              <div>
+                <h3>Vista previa de {selectedPage === "home" ? "Home" : "Menú"}</h3>
+                <p>Lo que ves acá es lo que verá el cliente después de publicar.</p>
+              </div>
+              <span className={publishStyles.designBuilderBadge}>Beta</span>
+            </header>
+            <div className={publishStyles.designBuilderInfo}>
+              ⚡ Los bloques destacados se completan solos con el catálogo. Si editás un texto acá, lo respetamos igual.
+            </div>
+            <div className={publishStyles.designBuilderPublishBar}>
+              <div className={publishStyles.designBuilderPublishCopy}>
+                <span className={publishStateClassName} aria-live="polite">
+                  {designStatusLabel}
+                </span>
+                <span className={publishStyles.designBuilderPublishMeta}>
+                  Última publicación · {lastPublishedLabel}
+                  {designMetadata?.updatedBy ? ` · ${designMetadata.updatedBy}` : ""}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`${publishStyles.designBuilderPublishButton}${designPublishing ? ` ${publishStyles.designBuilderPublishButtonBusy}` : ""}`}
+                onClick={handlePublishDesign}
+                disabled={!canPublishDesign}
+              >
+                {designPublishing && <span className={publishStyles.designBuilderPublishSpinner} aria-hidden="true" />}
+                {publishButtonLabel}
+              </button>
+            </div>
+            {(designInitialLoading || designLoadError || designPublishError) && (
+              <div className={publishStyles.designBuilderStatus}>
+                {designInitialLoading && <span>Cargando contenido remoto…</span>}
+                {designLoadError && (
+                  <span>
+                    {designLoadError}
+                    <button
+                      type="button"
+                      className="chip-action chip-action--neutral"
+                      onClick={handleReloadDesignContent}
+                    >
+                      Reintentar
+                    </button>
+                  </span>
+                )}
+                {designPublishError && (
+                  <span className={publishStyles.designBuilderFeedbackError}>
+                    {designPublishError}
+                    <button
+                      type="button"
+                      className="chip-action chip-action--neutral"
+                      onClick={handlePublishDesign}
+                      disabled={designPublishing}
+                    >
+                      Reintentar
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+            <div className={publishStyles.designBlockList}>
+              {blocksForPage.map((block) => (
+                <div key={block.id} className={publishStyles.designBlockRow}>
+                  <button
+                    type="button"
+                    className={`${publishStyles.designBlockButton}${
+                      selectedDesignBlock === block.id ? ` ${publishStyles.designBlockButtonActive}` : ""
+                    }`}
+                    onClick={() => focusDesignBlock(block.id)}
+                  >
+                    <strong>{block.label}</strong>
+                    <small>{block.helper}</small>
+                  </button>
+                </div>
+              ))}
+            </div>
+            {activeDesignBlock?.kind === "collection" && activeDesignContent?.kind === "collection" && (
+              <div className={publishStyles.designBuilderCollectionActions}>
+                <button
+                  type="button"
+                  className="btn-primary btn-pill"
+                  onClick={() => handleAddBlockItem(selectedDesignBlock)}
+                  disabled={activeDesignContent.items.length >= activeDesignBlock.maxItems}
+                >
+                  + {activeDesignBlock.itemLabel}
+                </button>
+              </div>
+            )}
+            {/* existing block rendering remains below */}
+          </section>
+        </section>
+
+        <section className={publishStyles.publishWorkspace}>
+          <div className={publishStyles.sectionLead}>
+            <div>
+              <p className={publishStyles.sectionEyebrow}>Paso 2 · Catálogo</p>
+              <h2>Actualizá tus secciones</h2>
+              <p className={publishStyles.publishLeadCopy}>
+                Tocá una sección para editarla, ocultarla o sumar productos nuevos.
+              </p>
+            </div>
+            <div className={publishStyles.sectionLeadAside}>
+              <p>Al guardar, todo se refleja arriba en el wireframe.</p>
+            </div>
+          </div>
+          <div className={publishStyles.publishCategoryCarousel}>
+            {menuCategories.map((category) => (
+              <button
+                key={`carousel-${category.id}`}
+                type="button"
+                className={`${publishStyles.publishCategoryPill}${
+                  selectedCategoryId === category.id ? ` ${publishStyles.publishCategoryPillActive}` : ""
+                }`}
+                onClick={() => setSelectedCategoryId(category.id)}
+              >
+                <strong>{category.name}</strong>
+                <small>{category.items.length} prod.</small>
+              </button>
+            ))}
+            <button type="button" className={publishStyles.publishCategoryPill} onClick={openCreateCategory}>
+              + Nueva sección
+            </button>
+          </div>
+          <div className={publishStyles.publishGrid}>
+            <aside className={publishStyles.publishSidebar}>
+              <div className={publishStyles.publishSidebarHeader}>
+                <div>
+                  <h3>Secciones del menú</h3>
+                  <span>Elegí qué parte querés actualizar.</span>
+                </div>
+                <button
+                  type="button"
+                  className="chip-action chip-action--neutral"
+                  onClick={handleRefreshMenu}
+                  disabled={menuRefreshing || menuLoading}
+                >
+                  {menuRefreshing ? "Actualizando…" : "Actualizar"}
+                </button>
+              </div>
+              {menuLoading && !menuInitialized ? (
+                categorySkeleton
+              ) : menuCategories.length === 0 ? (
+                <div className={publishStyles.publishEmpty}>
+                  <p>No hay secciones configuradas todavía.</p>
+                  <p>Creá una categoría para empezar a publicar productos.</p>
+                  <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
+                    Nueva sección
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={publishStyles.publishCategoryList}>
+                    {menuCategories.map((category) => (
+                      <button
+                        key={category.id}
+                        type="button"
+                        className={`${publishStyles.publishCategoryButton}${
+                          selectedCategoryId === category.id ? " is-active" : ""
+                        }`}
+                        onClick={() => setSelectedCategoryId(category.id)}
+                      >
+                        <strong>{category.name}</strong>
+                        <small>
+                          {category.items.length} producto{category.items.length === 1 ? "" : "s"} ·{" "}
+                          {category.isActive ? "Visible" : "Oculta"}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                  <div className={publishStyles.publishSidebarFooter}>
+                    <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
+                      Nueva sección
+                    </button>
+                    {currentCategory && (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-pill"
+                        onClick={() => openEditCategory(currentCategory)}
+                      >
+                        Editar sección
+                      </button>
+                    )}
+                    {currentCategory && (
+                      <button
+                        type="button"
+                        className={`btn-ghost btn-pill ${publishStyles.publishDangerButton}`}
+                        onClick={() => handleRemoveCategory(currentCategory)}
+                        disabled={categoryActionLoadingId === currentCategory.id}
+                      >
+                        {categoryActionLoadingId === currentCategory.id ? "Eliminando…" : "Eliminar sección"}
+                      </button>
+                    )}
+                    {currentCategory && (
+                      <button
+                        type="button"
+                        className="chip-action chip-action--neutral"
+                        onClick={() => handleToggleCategoryVisibility(currentCategory)}
+                        disabled={categoryActionLoadingId === currentCategory.id}
+                      >
+                        {categoryActionLoadingId === currentCategory.id
+                          ? "Actualizando…"
+                          : currentCategory.isActive
+                          ? "Ocultar"
+                          : "Publicar"}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </aside>
+            <div className={publishStyles.publishContent}>
+              <div className={publishStyles.publishToolbar}>
+                <div>
+                  <h2>Gestioná tus productos</h2>
+                  <p className={publishStyles.publishHelper}>Toque una sección para editar, ocultar o sumar nuevos items.</p>
+                </div>
+                <div className={publishStyles.publishToolbarActions}>
+                  <button
+                    type="button"
+                    className="btn-primary btn-pill"
+                    onClick={openCreateItem}
+                    disabled={!menuCategories.length}
+                  >
+                    Nuevo producto
+                  </button>
+                </div>
+              </div>
+              {menuFeedback && (
+                <div
+                  className={`${publishStyles.publishFeedback} ${
+                    menuFeedback.kind === "success"
+                      ? publishStyles.publishFeedbackSuccess
+                      : publishStyles.publishFeedbackError
+                  }`}
+                >
+                  {menuFeedback.message}
+                </div>
+              )}
+              {menuError && (
+                <div className={`${publishStyles.publishFeedback} ${publishStyles.publishFeedbackError}`}>
+                  {menuError}
+                </div>
+              )}
+              {menuLoading && !menuInitialized ? (
+                itemsSkeleton
+              ) : !currentCategory ? (
+                <div className={publishStyles.publishEmpty}>
+                  <p>No hay secciones activas.</p>
+                  <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
+                    Crear primera sección
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className={publishStyles.publishSummary}>
+                    <span>
+                      <strong>{visibleCount}</strong> productos visibles
+                    </span>
+                    <span>
+                      <strong>{totalCount}</strong> productos totales en esta sección
+                    </span>
+                    <span>Orden: {currentCategory.sortOrder ?? 0}</span>
+                  </div>
+                  {menuRefreshing ? (
+                    itemsSkeleton
+                  ) : currentCategory.items.length === 0 ? (
+                    <div className={publishStyles.publishEmpty}>
+                      <p>No hay productos en esta sección.</p>
+                      <button type="button" className="btn-primary btn-pill" onClick={openCreateItem}>
+                        Publicar primer producto
+                      </button>
+                    </div>
+                  ) : (
+                    <div className={publishStyles.publishItemsGrid}>
+                  {currentCategory.items.map((item) => {
+                    const itemAudience = resolveAudience(item);
+                    const itemCategory = menuCategories.find((category) => category.id === item.categoryId) ?? null;
+                    const designTargetBlock = resolveDesignTargetForCategory(itemCategory);
+                    return (
+                      <div key={item.id} className={publishStyles.publishCard}>
+                        <div className={publishStyles.publishCardPreview}>{renderItemPreview(item)}</div>
+                        <div className={publishStyles.publishCardMeta}>
+                              <span>{item.isVisible ? "Visible en el menú" : "Oculto para clientes"}</span>
+                              <span>Formato: {MENU_VARIANT_LABELS[resolveItemVariant(item, menuCategories)]}</span>
+                              {item.requiresSide && <span>Requiere que el cliente elija guarnición</span>}
+                              {!item.isShareable && <span>Uso exclusivo (no compartible)</span>}
+                              {itemAudience === "registered" && <span>Solo registrados</span>}
+                              {itemAudience === "guest" && <span>Solo invitados</span>}
+                              {item.options.length > 0 && (
+                                <div className={publishStyles.publishCardOptions}>
+                                  <strong>Opciones:</strong>
+                                  {item.options.map((option) => (
+                                    <span key={`${item.id}-${option.label}`}>
+                                      {option.label}
+                                      {option.priceModifier != null && option.priceModifier > 0
+                                        ? ` · +${formatCurrency(option.priceModifier)}`
+                                        : ""}
+                                      {option.isDefault ? " · incluida" : ""}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                        </div>
+                        <div className={publishStyles.publishCardActions}>
+                          {designTargetBlock && (
+                            <button
+                              type="button"
+                              className="chip-action chip-action--neutral"
+                              onClick={() => focusDesignAndScroll(designTargetBlock)}
+                            >
+                              <Eye size={14} /> Ver en wireframe
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="chip-action chip-action--neutral"
+                            onClick={() => openEditItem(item)}
+                          >
+                          <Edit3 size={14} /> Editar
+                        </button>
+                        <div className={publishStyles.publishOptionActions}>
+                          <button
+                            type="button"
+                            className="chip-action chip-action--neutral"
+                            onClick={() => handleToggleItemVisibility(item)}
+                            disabled={itemActionLoading === item.id}
+                          >
+                            {itemActionLoading === item.id ? (
+                              "Guardando…"
+                            ) : item.isVisible ? (
+                              <>
+                                <EyeOff size={14} /> Ocultar
+                              </>
+                            ) : (
+                              <>
+                                <Eye size={14} /> Publicar
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            className="chip-action chip-action--danger"
+                            onClick={() => handleRemoveItem(item)}
+                            disabled={itemActionLoading === item.id}
+                          >
+                            <Trash2 size={14} /> Eliminar
+                          </button>
+                        </div>
+                      </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </section>
+
       <section className={publishStyles.designBuilder}>
         <div className={publishStyles.designBuilderPreview}>
           <div className={publishStyles.designPageTabs}>
@@ -2552,6 +3525,46 @@ export function AdminPublishSection() {
           </div>
         </div>
         <div className={publishStyles.designBuilderPanel}>
+          <div className={publishStyles.publishStatusCard}>
+            <div>
+              <span
+                className={`${publishStyles.publishStatusPill}${
+                  designPublishing
+                    ? ` ${publishStyles.publishStatusPillBusy}`
+                    : globalPending
+                      ? ` ${publishStyles.publishStatusPillPending}`
+                      : ` ${publishStyles.publishStatusPillReady}`
+                }`}
+              >
+                {globalStatusLabel}
+              </span>
+              <p className={publishStyles.publishStatusHelper}>{globalStatusHelper}</p>
+              {publishStatusLoading && <small>Cargando historial…</small>}
+              {publishStatusError && <small className={publishStyles.publishStatusError}>{publishStatusError}</small>}
+              <small className={publishStyles.publishStatusMeta}>Última publicación · {lastPublishedLabel}</small>
+            </div>
+            <div className={publishStyles.publishHistoryTimeline}>
+              <p className={publishStyles.publishHistoryLabel}>Paso 3 · Publicaciones recientes</p>
+              {publishHistory.length === 0 ? (
+                <p>Sin publicaciones registradas todavía.</p>
+              ) : (
+                <ul>
+                  {publishHistory.slice(0, 4).map((entry) => (
+                    <li key={entry.id}>
+                      <div className={publishStyles.publishHistoryDot} aria-hidden="true" />
+                      <div>
+                        <strong>{formatHistoryDate(entry.publishedAt)}</strong>
+                        <span>{entry.publishedBy ?? "Sin identificar"}</span>
+                        <small>
+                          {entry.menuSummary.categories} secciones · {entry.menuSummary.products} productos
+                        </small>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
           <header className={publishStyles.designBuilderHeader}>
             <div>
               <h3>Constructor visual</h3>
@@ -2559,7 +3572,33 @@ export function AdminPublishSection() {
             </div>
             <span className={publishStyles.designBuilderBadge}>Beta</span>
           </header>
-          {(designInitialLoading || designLoadError || designSaving || designSaveError) && (
+          <div className={publishStyles.designBuilderInfo}>
+            <span>⚡ Los bloques destacados se sincronizan solos con el catálogo. Si cambiás un texto acá, lo respetamos igual.</span>
+          </div>
+          <div className={publishStyles.designBuilderPublishBar}>
+            <div className={publishStyles.designBuilderPublishCopy}>
+              <span className={publishStateClassName} aria-live="polite">
+                {designStatusLabel}
+              </span>
+              <span className={publishStyles.designBuilderPublishMeta}>
+                Última publicación · {lastPublishedLabel}
+                {designMetadata?.updatedBy ? ` · ${designMetadata.updatedBy}` : ""}
+              </span>
+              <span className={publishStyles.designBuilderPublishMeta}>
+                Al publicar sincronizás todas las páginas (home y menú) con el sitio público.
+              </span>
+            </div>
+            <button
+              type="button"
+              className={`${publishStyles.designBuilderPublishButton}${designPublishing ? ` ${publishStyles.designBuilderPublishButtonBusy}` : ""}`}
+              onClick={handlePublishDesign}
+              disabled={!canPublishDesign}
+            >
+              {designPublishing && <span className={publishStyles.designBuilderPublishSpinner} aria-hidden="true" />}
+              {publishButtonLabel}
+            </button>
+          </div>
+          {(designInitialLoading || designLoadError || designPublishError) && (
             <div className={publishStyles.designBuilderStatus}>
               {designInitialLoading && <span>Cargando contenido remoto…</span>}
               {designLoadError && (
@@ -2574,14 +3613,14 @@ export function AdminPublishSection() {
                   </button>
                 </span>
               )}
-              {designSaving && <span>Guardando cambios…</span>}
-              {designSaveError && (
+              {designPublishError && (
                 <span className={publishStyles.designBuilderFeedbackError}>
-                  {designSaveError}
+                  {designPublishError}
                   <button
                     type="button"
                     className="chip-action chip-action--neutral"
-                    onClick={handleRetryDesignSave}
+                    onClick={handlePublishDesign}
+                    disabled={designPublishing}
                   >
                     Reintentar
                   </button>
@@ -2665,6 +3704,11 @@ export function AdminPublishSection() {
                       {activeDesignContent.items.length} {activeDesignBlock.itemLabel.toLowerCase()}
                       {activeDesignContent.items.length === 1 ? "" : "s"} configurados.
                     </p>
+                    {activeDesignBlock.id === "deals" && (
+                      <p className={publishStyles.designBuilderHint}>
+                        Para que el botón “+” funcione en el home, completá el <strong>slug</strong> del producto real.
+                      </p>
+                    )}
                     <div className={publishStyles.designBuilderFormActions}>
                       {activeDesignContent.items[0] && (
                         <button
@@ -2695,223 +3739,20 @@ export function AdminPublishSection() {
           </div>
         </div>
       </section>
-
-      <section className={publishStyles.publishWorkspace}>
-        <aside className={publishStyles.publishSidebar}>
-          <div className={publishStyles.publishSidebarHeader}>
-            <div>
-              <h3>Secciones del menú</h3>
-              <span>Gestioná combos, individuales y extras.</span>
-            </div>
-            <button
-              type="button"
-              className="chip-action chip-action--neutral"
-              onClick={handleRefreshMenu}
-              disabled={menuRefreshing || menuLoading}
-            >
-              {menuRefreshing ? "Actualizando…" : "Actualizar"}
-            </button>
-          </div>
-          {menuLoading && !menuInitialized ? (
-            categorySkeleton
-          ) : menuCategories.length === 0 ? (
-            <div className={publishStyles.publishEmpty}>
-              <p>No hay secciones configuradas todavía.</p>
-              <p>Creá una categoría para empezar a publicar productos.</p>
-              <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
-                Nueva sección
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className={publishStyles.publishCategoryList}>
-                {menuCategories.map((category) => (
-                  <button
-                    key={category.id}
-                    type="button"
-                    className={`${publishStyles.publishCategoryButton}${
-                      selectedCategoryId === category.id ? " is-active" : ""
-                    }`}
-                    onClick={() => setSelectedCategoryId(category.id)}
-                  >
-                    <strong>{category.name}</strong>
-                    <small>
-                      {category.items.length} producto{category.items.length === 1 ? "" : "s"} ·{" "}
-                      {category.isActive ? "Visible" : "Oculta"}
-                    </small>
-                  </button>
-                ))}
-              </div>
-              <div className={publishStyles.publishSidebarFooter}>
-                <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
-                  Nueva sección
-                </button>
-                {currentCategory && (
-                  <button type="button" className="btn-ghost btn-pill" onClick={() => openEditCategory(currentCategory)}>
-                    Editar sección
-                  </button>
-                )}
-                {currentCategory && (
-                  <button
-                    type="button"
-                    className={`btn-ghost btn-pill ${publishStyles.publishDangerButton}`}
-                    onClick={() => handleRemoveCategory(currentCategory)}
-                    disabled={categoryActionLoadingId === currentCategory.id}
-                  >
-                    {categoryActionLoadingId === currentCategory.id ? "Eliminando…" : "Eliminar sección"}
-                  </button>
-                )}
-                {currentCategory && (
-                  <button
-                    type="button"
-                    className="chip-action chip-action--neutral"
-                    onClick={() => handleToggleCategoryVisibility(currentCategory)}
-                    disabled={categoryActionLoadingId === currentCategory.id}
-                  >
-                    {categoryActionLoadingId === currentCategory.id
-                      ? "Actualizando…"
-                      : currentCategory.isActive
-                      ? "Ocultar"
-                      : "Publicar"}
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </aside>
-        <div className={publishStyles.publishContent}>
-          <div className={publishStyles.publishToolbar}>
-            <div>
-              <h2>Catálogo</h2>
-              <p className={publishStyles.publishHelper}>
-                Replicamos el diseño público para que veas cómo quedan tus productos antes de publicarlos.
-              </p>
-            </div>
-            <div className={publishStyles.publishToolbarActions}>
-              <button
-                type="button"
-                className="btn-primary btn-pill"
-                onClick={openCreateItem}
-                disabled={!menuCategories.length}
-              >
-                Nuevo producto
-              </button>
-            </div>
-          </div>
-          {menuFeedback && (
-            <div
-              className={`${publishStyles.publishFeedback} ${
-                menuFeedback.kind === "success"
-                  ? publishStyles.publishFeedbackSuccess
-                  : publishStyles.publishFeedbackError
-              }`}
-            >
-              {menuFeedback.message}
-            </div>
-          )}
-          {menuError && (
-            <div className={`${publishStyles.publishFeedback} ${publishStyles.publishFeedbackError}`}>
-              {menuError}
-            </div>
-          )}
-          {menuLoading && !menuInitialized ? (
-            itemsSkeleton
-          ) : !currentCategory ? (
-            <div className={publishStyles.publishEmpty}>
-              <p>No hay secciones activas.</p>
-              <button type="button" className="btn-primary btn-pill" onClick={openCreateCategory}>
-                Crear primera sección
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className={publishStyles.publishSummary}>
-                <span>
-                  <strong>{visibleCount}</strong> productos visibles
-                </span>
-                <span>
-                  <strong>{totalCount}</strong> productos totales en esta sección
-                </span>
-                <span>Orden: {currentCategory.sortOrder ?? 0}</span>
-              </div>
-              {menuRefreshing ? (
-                itemsSkeleton
-              ) : currentCategory.items.length === 0 ? (
-                <div className={publishStyles.publishEmpty}>
-                  <p>No hay productos en esta sección.</p>
-                  <button type="button" className="btn-primary btn-pill" onClick={openCreateItem}>
-                    Publicar primer producto
-                  </button>
-                </div>
-              ) : (
-                <div className={publishStyles.publishItemsGrid}>
-                  {currentCategory.items.map((item) => {
-                    const itemAudience = resolveAudience(item);
-                    return (
-                      <div key={item.id} className={publishStyles.publishCard}>
-                        <div className={publishStyles.publishCardPreview}>{renderItemPreview(item)}</div>
-                        <div className={publishStyles.publishCardMeta}>
-                          <span>{item.isVisible ? "Visible en el menú" : "Oculto para clientes"}</span>
-                          <span>Formato: {MENU_VARIANT_LABELS[resolveItemVariant(item, menuCategories)]}</span>
-                          {item.requiresSide && <span>Requiere que el cliente elija guarnición</span>}
-                          {!item.isShareable && <span>Uso exclusivo (no compartible)</span>}
-                          {itemAudience === "registered" && <span>Solo registrados</span>}
-                          {itemAudience === "guest" && <span>Solo invitados</span>}
-                          {item.options.length > 0 && (
-                            <div className={publishStyles.publishCardOptions}>
-                              <strong>Opciones:</strong>
-                              {item.options.map((option) => (
-                                <span key={`${item.id}-${option.label}`}>
-                                  {option.label}
-                                  {option.priceModifier != null && option.priceModifier > 0
-                                    ? ` · +${formatCurrency(option.priceModifier)}`
-                                    : ""}
-                                  {option.isDefault ? " · incluida" : ""}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                        <div className={publishStyles.publishCardActions}>
-                          <button
-                            type="button"
-                            className="chip-action chip-action--neutral"
-                            onClick={() => openEditItem(item)}
-                          >
-                            Editar
-                          </button>
-                          <div className={publishStyles.publishOptionActions}>
-                            <button
-                              type="button"
-                              className="chip-action chip-action--neutral"
-                              onClick={() => handleToggleItemVisibility(item)}
-                              disabled={itemActionLoading === item.id}
-                            >
-                              {itemActionLoading === item.id
-                                ? "Guardando…"
-                                : item.isVisible
-                                ? "Ocultar"
-                                : "Publicar"}
-                            </button>
-                            <button
-                              type="button"
-                              className="chip-action chip-action--danger"
-                              onClick={() => handleRemoveItem(item)}
-                              disabled={itemActionLoading === item.id}
-                            >
-                              Eliminar
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </section>
+      <div className={publishStyles.publishMobileBar}>
+        <button type="button" className="btn-ghost btn-pill" onClick={openCreateItem} disabled={!menuCategories.length}>
+          Nuevo producto
+        </button>
+        <button
+          type="button"
+          className="btn-primary btn-pill"
+          onClick={handlePublishDesign}
+          disabled={!canPublishDesign}
+        >
+          {designPublishing ? "Publicando…" : "Publicar sitio"}
+        </button>
+      </div>
+      </div>
 
       {blockEditorState && (
         <div className="admin-modal" role="dialog" aria-modal="true">
@@ -2989,6 +3830,21 @@ export function AdminPublishSection() {
                     ? getCharMetrics(value, limit)
                     : null;
                   const uploadContext = { blockId: blockEditorState.blockId, itemId: blockEditorState.itemId };
+                  const tooltip =
+                    field.id === "productSlug"
+                      ? "Usamos este nombre corto para asociar la oferta con el producto real (ej. combo-familiar)."
+                      : undefined;
+                  const isProductSlugField = field.id === "productSlug";
+                  const slugMatch = isProductSlugField && value ? menuSlugLookup.get(value) : null;
+                  const slugHelper = isProductSlugField
+                    ? value
+                      ? slugMatch
+                        ? `Conectado a ${slugMatch.label}${slugMatch.isVisible ? "" : " (oculto para clientes)"}.`
+                        : "No encontramos ese slug en el catálogo público."
+                      : "Elegí un slug del catálogo para que el botón agregue el producto real."
+                    : null;
+                  const slugListId =
+                    isProductSlugField && menuSlugOptions.length ? MENU_SLUG_DATALIST_ID : undefined;
 
                   if (field.kind === "image") {
                     return (
@@ -3050,7 +3906,7 @@ export function AdminPublishSection() {
 
                   return (
                     <label key={field.id} className={publishStyles.designBuilderFieldEdit}>
-                      <span>
+                      <span title={tooltip}>
                         {field.label}
                         {metrics && (
                           <small>
@@ -3081,8 +3937,13 @@ export function AdminPublishSection() {
                           value={value}
                           maxLength={limit}
                           placeholder={field.placeholder}
+                          list={slugListId}
+                          title={tooltip}
                           onChange={(event) => handleBlockFieldChange(field.id, event.target.value)}
                         />
+                      )}
+                      {isProductSlugField && slugHelper && (
+                        <span className={publishStyles.designBuilderHint}>{slugHelper}</span>
                       )}
                     </label>
                   );

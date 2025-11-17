@@ -3,16 +3,16 @@ import { Link } from "react-router-dom";
 export function Terms() {
   return (
     <>
-      <title>Términos y Condiciones | Pollos Tello&apos;s</title>
+      <title>Términos y Condiciones | ArtisLeona</title>
       <meta
         name="description"
-        content="Conocé los términos y condiciones de uso de Pollos Tello&apos;s. Información sobre pedidos, pagos, zonas de entrega, datos personales y promociones."
+        content="Conocé los términos y condiciones de uso de ArtisLeona. Información sobre encargos, pagos, datos personales y promociones."
       />
       <main className="legal-page" role="main">
         <div className="legal-page__container">
           <h1>Términos y condiciones</h1>
           <p className="legal-page__lead">
-            Al usar Pollos Tello&apos;s aceptás estas reglas básicas para que podamos brindarte un servicio seguro y sin sorpresas.
+            Al usar ArtisLeona aceptás estas reglas básicas para que podamos brindarte un servicio creativo y seguro.
           </p>
 
           <section>
@@ -39,7 +39,7 @@ export function Terms() {
           <section>
             <h2>4. Datos personales</h2>
             <p>
-              Guardamos tus datos (nombre, dirección, teléfono y mail) sólo para agilizar pedidos futuros. Podés pedirnos que los borremos cuando quieras escribiendo a nuestro WhatsApp o a consultaspollostellos@gmail.com.
+            Guardamos tus datos (nombre, dirección, teléfono y mail) sólo para agilizar pedidos futuros. Podés pedirnos que los borremos cuando quieras escribiendo a nuestro WhatsApp o a artisleona@gmail.com.
             </p>
           </section>
 

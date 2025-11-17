@@ -1,4 +1,4 @@
-const fallbackEmails = ["pollostellos.arg@gmail.com", "casamariana32@gmail.com"];
+const fallbackEmails = ["artisleona@gmail.com"];
 
 const envEmails =
   import.meta.env.VITE_ADMIN_EMAILS ??

@@ -47,6 +47,45 @@ const DEFAULT_EYEBROWS: Record<MenuVariant, string> = {
   extras: "Personalizá tu pedido",
 };
 
+const PLACEHOLDER_SECTIONS: MenuSectionView[] = [
+  {
+    id: "placeholder-combos",
+    slug: null,
+    name: DEFAULT_TITLES.combos,
+    description: DEFAULT_EYEBROWS.combos,
+    heroTitle: DEFAULT_TITLES.combos,
+    heroSubtitle: DEFAULT_EYEBROWS.combos,
+    sortOrder: 0,
+    isActive: true,
+    variant: "combos",
+    combos: [],
+  },
+  {
+    id: "placeholder-individuales",
+    slug: null,
+    name: DEFAULT_TITLES.individuales,
+    description: DEFAULT_EYEBROWS.individuales,
+    heroTitle: DEFAULT_TITLES.individuales,
+    heroSubtitle: DEFAULT_EYEBROWS.individuales,
+    sortOrder: 1,
+    isActive: true,
+    variant: "individuales",
+    combos: [],
+  },
+  {
+    id: "placeholder-extras",
+    slug: null,
+    name: DEFAULT_TITLES.extras,
+    description: DEFAULT_EYEBROWS.extras,
+    heroTitle: DEFAULT_TITLES.extras,
+    heroSubtitle: DEFAULT_EYEBROWS.extras,
+    sortOrder: 2,
+    isActive: true,
+    variant: "extras",
+    extras: [],
+  },
+];
+
 const sortByOrder = <T extends { sortOrder?: number | null }>(items: T[]): T[] => {
   return [...items].sort((a, b) => {
     const orderA = a.sortOrder ?? 0;
@@ -381,6 +420,9 @@ export function Menu() {
       .filter((section) => section.variant === "extras" ? section.extras.length > 0 : section.combos.length > 0);
   }, [sections, isGuest, loading, sectionsBootstrapped]);
 
+  const shouldShowSkeletons = loading || (!loading && visibleSections.length === 0);
+  const sectionsToRender = shouldShowSkeletons ? PLACEHOLDER_SECTIONS : visibleSections;
+
   const handleLockedComboClick = () => setLockedComboModalOpen(true);
 
 const renderCombo = (combo: Combo) => {
@@ -405,18 +447,25 @@ const renderCombo = (combo: Combo) => {
 const ComboCardSkeleton: FC = () => (
   <article className="combo-card combo-card--skeleton" aria-hidden>
     <header className="combo-card__header">
-      <Skeleton width="70%" height={20} />
-      <Skeleton width={60} height={24} radius="md" />
+      <Skeleton width="50%" height={18} />
+      <div className="combo-card__badges">
+        <Skeleton width={56} height={20} radius="full" />
+      </div>
     </header>
     <div className="combo-card__media-wrap combo-card__media-wrap--skeleton">
-      <Skeleton height={160} radius="lg" />
+      <Skeleton height={180} radius="lg" />
+    </div>
+    <div className="combo-card__price-block combo-card__price-block--skeleton">
+      <Skeleton width="45%" height={18} />
+      <Skeleton width="30%" height={14} />
     </div>
     <div className="combo-card__description combo-card__description--skeleton">
-      <Skeleton height={14} />
-      <Skeleton height={14} width="80%" />
+      <Skeleton height={12} />
+      <Skeleton height={12} width="80%" />
+      <Skeleton height={12} width="65%" />
     </div>
     <div className="combo-card__controls combo-card__controls--solo combo-card__controls--skeleton">
-      <Skeleton height={44} width="100%" radius="full" />
+      <Skeleton height={42} width="100%" radius="full" />
     </div>
   </article>
 );
@@ -435,7 +484,7 @@ const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
     <div className="menu-shell">
       <UserSection />
 
-      {visibleSections.map((section) => {
+      {sectionsToRender.map((section) => {
         if (section.variant === "extras") {
           const title = section.heroTitle?.trim() || section.name || DEFAULT_TITLES.extras;
           const subtitle = section.heroSubtitle?.trim() || section.description || DEFAULT_EYEBROWS.extras;
@@ -443,7 +492,7 @@ const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
             <ExtrasList
               key={section.id}
               extras={section.extras}
-              loading={loading}
+              loading={shouldShowSkeletons}
               title={title}
               description={subtitle}
             />
@@ -455,6 +504,8 @@ const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
         const eyebrow = section.heroSubtitle?.trim() || section.description || DEFAULT_EYEBROWS[section.variant];
         const hint = combos.length > 1 ? "Deslizá para ver todas las opciones" : null;
 
+        const showSkeleton = shouldShowSkeletons;
+
         return (
           <section className="menu-section" key={section.id} aria-label={title}>
             <header className="menu-section__header">
@@ -464,7 +515,7 @@ const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
               </div>
               {hint && <p className="menu-section__hint">{hint}</p>}
             </header>
-            {loading ? (
+            {showSkeleton ? (
               <ComboSliderSkeleton />
             ) : (
               <div className="menu-section__slider menu-combos__slider" role="list">
@@ -475,7 +526,7 @@ const ComboSliderSkeleton: FC<{ count?: number }> = ({ count = 3 }) => (
         );
       })}
 
-      {sectionsBootstrapped && !loading && visibleSections.length === 0 && (
+      {sectionsBootstrapped && !shouldShowSkeletons && visibleSections.length === 0 && (
         <section className="card menu-empty">
           <h3 className="menu-empty__title">Estamos actualizando el menú</h3>
           <p className="menu-empty__copy">

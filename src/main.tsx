@@ -13,6 +13,7 @@ import "./styles/home.css";
 import "./styles/orders.css";
 import "./styles/admin.css";
 import "./styles/extras.css";
+import "./styles/buttons.css";
 import { registerSW } from "virtual:pwa-register";
 
 const container = document.getElementById("root");

@@ -1,26 +1,35 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ShoppingCart, Menu, X, Home, TicketPercent, UserRound, ClipboardList, LogOut, HelpCircle, ChefHat } from "lucide-react";
-import LogoLight from "../../assets/logo-pollos-tellos.svg";
+import {
+  ShoppingCart,
+  Menu,
+  X,
+  ExternalLink,
+  UserRound,
+  Palette,
+  Paintbrush,
+  CupSoda,
+  User,
+  ShoppingBag,
+  Mail,
+} from "lucide-react";
+import LogoLight from "../../assets/logoartisleona.png";
 import { useCart } from "hooks/useCart";
 import { useAuth } from "hooks/useAuth";
-import { isAdminEmail } from "config/admin";
 import { useUserAvatar } from "hooks/useUserAvatar";
+import { navLinks } from "data/artisHome";
 
 type HeaderProps = {
   onOpenCart?: () => void;
 };
 
-type DrawerStateKey = "openOrders" | "openDiscounts" | "openProfile" | "openLogin";
-
 export function Header({ onOpenCart }: HeaderProps) {
   const { count } = useCart();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { avatarSrc } = useUserAvatar(user);
-  const isAdmin = useMemo(() => isAdminEmail(user?.email ?? null), [user?.email]);
   const cartTrigger = onOpenCart ? (
     <button type="button" className="app-navbar__icon" onClick={onOpenCart} aria-label="Abrir carrito">
       <ShoppingCart size={20} />
@@ -35,72 +44,44 @@ export function Header({ onOpenCart }: HeaderProps) {
 
   const closeDrawer = () => setDrawerOpen(false);
 
-  const goHomeWithState = (stateKey?: DrawerStateKey) => {
-    const state = stateKey ? { [stateKey]: true } : undefined;
-    navigate("/", { state, replace: location.pathname === "/" });
-    closeDrawer();
-  };
-
   const handleGoMenu = () => {
     navigate("/menu");
     closeDrawer();
   };
 
-  const handleOpenOrders = () => goHomeWithState("openOrders");
-  const handleOpenDiscounts = () => goHomeWithState("openDiscounts");
-  const handleOpenProfile = () => goHomeWithState("openProfile");
-  const handleOpenLogin = () => goHomeWithState("openLogin");
-
-  const handleStartAsGuest = () => {
-    try {
-      sessionStorage.setItem("pt_guest", "true");
-      sessionStorage.setItem("pt_greet_shown", "true");
-    } catch (error) {
-      console.error("No se pudo preparar la sesión invitada", error);
-    }
-    navigate("/menu");
+  const handleOpenLogin = () => {
+    navigate("/");
     closeDrawer();
   };
 
-  const handleLogout = async () => {
-    await logout();
+  const handleOpenProfile = () => {
+    navigate("/");
     closeDrawer();
-    navigate("/", { replace: true });
-  };
-
-  const handleHelp = () => {
-    window.open("mailto:pollostellos.arg@gmail.com", "_blank");
   };
 
   useEffect(() => {
     setDrawerOpen(false);
   }, [location.pathname]);
 
-  const navItems = [
-    { label: "Inicio", icon: <Home size={18} />, onClick: () => goHomeWithState(undefined) },
-    { label: "Menú", icon: <ChefHat size={18} />, onClick: handleGoMenu },
-  ];
+  const getIcon = (label: string, external?: boolean) => {
+    if (external) return <ShoppingBag size={16} />;
+    const lower = label.toLowerCase();
+    if (lower.includes("ilustr")) return <Palette size={16} />;
+    if (lower.includes("mural")) return <Paintbrush size={16} />;
+    if (lower.includes("cerám") || lower.includes("ceram")) return <CupSoda size={16} />;
+    if (lower.includes("sobre")) return <User size={16} />;
+    if (lower.includes("contacto")) return <Mail size={16} />;
+    return <UserRound size={16} />;
+  };
 
-  if (user) {
-    navItems.push(
-      { label: "Mis pedidos", icon: <ClipboardList size={18} />, onClick: handleOpenOrders },
-      { label: "Descuentos", icon: <TicketPercent size={18} />, onClick: handleOpenDiscounts },
-      { label: "Mi perfil", icon: <UserRound size={18} />, onClick: handleOpenProfile }
-    );
-    if (isAdmin) {
-      navItems.push({
-        label: "Panel admin",
-        icon: <ChefHat size={18} />,
-        onClick: () => {
-          navigate("/admin/pedidos");
-          closeDrawer();
-        },
-      });
+  const handleNavClick = (href: string, external?: boolean) => {
+    if (external) {
+      window.open(href, "_blank", "noreferrer");
+    } else {
+      navigate(href);
     }
-    navItems.push({ label: "Cerrar sesión", icon: <LogOut size={18} />, onClick: handleLogout });
-  } else {
-    navItems.push({ label: "Ayuda", icon: <HelpCircle size={18} />, onClick: handleHelp });
-  }
+    closeDrawer();
+  };
 
   const userName = user?.displayName || user?.email || "Invitado";
 
@@ -108,7 +89,7 @@ export function Header({ onOpenCart }: HeaderProps) {
     <header className={`app-navbar${drawerOpen ? " is-expanded" : ""}`}>
       <div className="app-navbar__bounds">
         <Link to="/" className="app-navbar__logo" aria-label="Ir al inicio">
-          <img src={LogoLight} alt="Pollos Tello's" />
+          <img src={LogoLight} alt="ArtisLeona" />
         </Link>
         <div className="app-navbar__actions">
           <button
@@ -130,17 +111,13 @@ export function Header({ onOpenCart }: HeaderProps) {
           <section className="nav-sheet__hero">
             <div className="nav-user-card">
               <div className="nav-user-card__avatar" aria-hidden>
-                {avatarSrc ? (
-                  <img src={avatarSrc} alt="" />
-                ) : (
-                  <UserRound size={28} />
-                )}
+                <img src="/apple-touch-icon.png" alt="" />
               </div>
               <div className="nav-user-card__body">
-                <p className="nav-user-card__label">Progreso y sorpresas</p>
-                <p className="nav-user-card__title">{user ? `¡Hola, ${userName}!` : "Bienvenido"}</p>
+                <p className="nav-user-card__label">Portafolio y tienda</p>
+                <p className="nav-user-card__title">{user ? `¡Hola, ${userName}!` : "Bienvenid@"}</p>
                 <p className="nav-user-card__subtitle">
-                  {user ? "Seguimos tu orden en tiempo real." : "Ingresá o seguí como invitado para ver tus pedidos."}
+                  Arte, muralismo y tatuajes. Consultá o compra directo.
                 </p>
               </div>
             </div>
@@ -148,46 +125,47 @@ export function Header({ onOpenCart }: HeaderProps) {
             {user ? (
               <div className="nav-sheet__hero-actions">
                 <button type="button" className="nav-sheet__cta" onClick={handleGoMenu}>
-                  Ir al menú
+                  Ver tienda
                 </button>
                 <button type="button" className="nav-sheet__cta nav-sheet__cta--outline" onClick={handleOpenProfile}>
-                  Mi perfil
+                  Mi cuenta
                 </button>
               </div>
             ) : (
               <div className="nav-sheet__hero-guest">
                 <div className="nav-user-card__guest-buttons">
-                  <button type="button" className="nav-sheet__cta" onClick={handleOpenLogin}>
-                    Ingresá
-                  </button>
+                <button type="button" className="nav-sheet__cta" onClick={handleOpenLogin}>
+                  Ingresar
+                </button>
                   <button type="button" className="nav-sheet__cta nav-sheet__cta--outline" onClick={handleOpenLogin}>
-                    Creá tu cuenta
+                    Tienda
                   </button>
                 </div>
               </div>
             )}
           </section>
 
-        <nav className="nav-sheet__menu" aria-label="Secciones principales">
-          <ul>
-            {navItems.map((item) => (
-              <li key={item.label}>
-                <button type="button" onClick={item.onClick} className="nav-sheet__item">
-                  <span className="nav-sheet__item-icon">{item.icon}</span>
-                  <span>{item.label}</span>
-                </button>
-              </li>
-            ))}
-            {!user && (
-              <li>
-                <button type="button" onClick={handleStartAsGuest} className="nav-sheet__item nav-sheet__item--link">
-                  <span className="nav-sheet__item-icon">•</span>
-                  <span>Continuar como invitado</span>
-                </button>
-              </li>
-            )}
-          </ul>
-        </nav>
+          <nav className="nav-sheet__menu" aria-label="Secciones principales">
+            <ul className="nav-sheet__menu-scroll">
+              {navLinks.map((item) => (
+                <li key={item.label} className="nav-sheet__menu-item">
+                  <button
+                    type="button"
+                    onClick={() => handleNavClick(item.href, item.external)}
+                    className="nav-sheet__item"
+                  >
+                    <span className="nav-sheet__item-icon">{getIcon(item.label, item.external)}</span>
+                    <span>{item.label}</span>
+                    {item.external && (
+                      <span aria-hidden className="nav-sheet__item-icon nav-sheet__item-icon--trailing">
+                        <ExternalLink size={14} />
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
       </div>
     </div>
   </header>

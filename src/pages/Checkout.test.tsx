@@ -245,7 +245,7 @@ describe('Checkout', () => {
     fireEvent.click(confirmButton);
 
     const expectedMessage =
-      `🍗 NUEVO PEDIDO - POLLOS TELLO’S\n\n` +
+      `🎨 NUEVO PEDIDO - ARTISLEONA\n\n` +
       `\t\u{200B}👤 Cliente: Test Customer\n` +
       `\t\u{200B}📧 Email: test@example.com\n` +
       `\t\u{200B}📱 Teléfono: 1234567890\n` +

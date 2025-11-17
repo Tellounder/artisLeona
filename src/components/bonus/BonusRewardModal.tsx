@@ -43,7 +43,7 @@ export const BonusRewardModal: React.FC<Props> = ({ open, userName, totalPurchas
             🎁
           </div>
           <p className="bonus-overlay__eyebrow small">Regalo desbloqueado</p>
-          <h3>¡{userName || "Cliente"}, gracias por ser parte de Pollos Tello&apos;s!</h3>
+          <h3>¡{userName || "Cliente"}, gracias por ser parte de ArtisLeona!</h3>
           <p className="small">
             {totalPurchases > 0
               ? `Llevás ${totalPurchases} pedidos con nosotros, así que te premiamos con un Bonus Tello's exclusivo.`

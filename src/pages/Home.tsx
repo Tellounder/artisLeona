@@ -14,7 +14,7 @@ import {
   type ProfileStats,
 } from "components/profile/ProfileModal";
 import { CancelOrderModal } from "components/orders/CancelOrderModal";
-import { api, type ApiOrder, type ApiOrderMessage } from "utils/api";
+import { api, type ApiOrder, type ApiOrderMessage, type ApiMenuItem } from "utils/api";
 import { useUserDataLoader } from "hooks/useUserDataLoader";
 import {
   buildProfileValues,
@@ -26,6 +26,7 @@ import {
 import { isAdminEmail } from "config/admin";
 import { useDesignContent } from "hooks/useDesignContent";
 import type { ApiDesignContentData } from "utils/api";
+import type { Combo, Audience } from "utils/constants";
 
 type HomeNavState = {
   openOrders?: boolean;
@@ -48,6 +49,7 @@ type DealCard = {
   price: string;
   previousPrice?: string;
   discountLabel?: string;
+  productSlug?: string;
 };
 
 type DesignSingleBlock = {
@@ -84,6 +86,62 @@ const formatPriceDisplay = (value: string | undefined) => {
     return value ?? "";
   }
   return `$${numeric.toLocaleString("es-AR")}`;
+};
+
+const parsePriceValue = (value: number | string | null | undefined): number => {
+  if (value === null || value === undefined) {
+    return 0;
+  }
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : 0;
+};
+
+const parseOptionalPriceValue = (value: number | string | null | undefined): number | undefined => {
+  if (value === null || value === undefined) {
+    return undefined;
+  }
+  const numeric = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numeric) ? numeric : undefined;
+};
+
+const extractAudienceFromItem = (item: ApiMenuItem): Audience => {
+  const rawMetadata = (item.metadata ?? {}) as Record<string, unknown>;
+  const metadataAudience = typeof rawMetadata["audience"] === "string" ? (rawMetadata["audience"] as string) : null;
+
+  if (item.isLocked) {
+    return "registered";
+  }
+
+  if (metadataAudience === "guest") {
+    return "guest";
+  }
+
+  return "all";
+};
+
+const mapMenuItemToCombo = (item: ApiMenuItem): Combo => {
+  const basePrice = parsePriceValue(item.basePrice);
+  const options = item.options ?? [];
+  const sideOptions = options.map((option) => option.label).filter((label) => label.trim().length > 0);
+
+  return {
+    id: item.id,
+    slug: item.slug,
+    name: item.name,
+    description: item.description ?? undefined,
+    price: basePrice,
+    basePrice,
+    originalPrice: parseOptionalPriceValue(item.originalPrice),
+    hasSide: item.requiresSide || sideOptions.length > 0,
+    sideOptions: sideOptions.length ? sideOptions : undefined,
+    image: item.imageUrl ?? undefined,
+    badgeLabel: item.badgeLabel ?? undefined,
+    highlight: item.highlight,
+    isLocked: item.isLocked,
+    isShareable: item.isShareable,
+    sortOrder: item.sortOrder ?? undefined,
+    audience: extractAudienceFromItem(item),
+  };
 };
 
 export function Home() {
@@ -131,7 +189,12 @@ export function Home() {
     [],
   );
 
-  const { data: designContent, loading: designLoading } = useDesignContent();
+  const {
+    data: designContent,
+    loading: designLoading,
+    error: designError,
+    refetch: refetchDesignContent,
+  } = useDesignContent();
 
   const getDesignBlock = useCallback(
     (key: string): unknown => {
@@ -193,26 +256,28 @@ export function Home() {
           const title = values.title?.trim();
           const priceNumber = parsePriceNumber(values.price);
           const compareNumber = parsePriceNumber(values.compareAtPrice);
+          const productSlug = values.productSlug?.trim();
           if (!title || priceNumber == null) {
-          return null;
-        }
-        const price = formatPriceDisplay(values.price);
-        const previousPrice = values.compareAtPrice ? formatPriceDisplay(values.compareAtPrice) : undefined;
+            return null;
+          }
+          const price = formatPriceDisplay(values.price);
+          const previousPrice = values.compareAtPrice ? formatPriceDisplay(values.compareAtPrice) : undefined;
         let discountLabel: string | undefined;
         if (compareNumber && compareNumber > priceNumber) {
           const percent = Math.round(((compareNumber - priceNumber) / compareNumber) * 100);
           discountLabel = `${percent}% OFF`;
         } else if (values.badge) {
           discountLabel = values.badge;
-        }
-        return {
-          id: item.id ?? `deal-${index}`,
-          title,
-          image: values.imageUrl || "/media/combo2.png",
-          price,
-          previousPrice,
-          discountLabel,
-        };
+          }
+          return {
+            id: item.id ?? `deal-${index}`,
+            title,
+            image: values.imageUrl || "/media/combo2.png",
+            price,
+            previousPrice,
+            discountLabel,
+            productSlug: productSlug || undefined,
+          };
         })
         .filter((deal) => Boolean(deal)) as DealCard[]
     );
@@ -220,6 +285,7 @@ export function Home() {
 
   const heroSlides = heroSlidesFromDesign.length ? heroSlidesFromDesign : defaultHeroSlides;
   const deals = dealsFromDesign.length ? dealsFromDesign : defaultDeals;
+  const dealsLimited = useMemo(() => deals.slice(0, 6), [deals]);
   const heroSkeletonActive = designLoading && !heroSlidesFromDesign.length;
   const dealsSkeletonActive = designLoading && !dealsFromDesign.length;
 
@@ -295,6 +361,50 @@ export function Home() {
   const { ensureUserData } = useUserDataLoader(backendUserId);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [menuCombosBySlug, setMenuCombosBySlug] = useState<Record<string, Combo>>({});
+  const [menuLookupError, setMenuLookupError] = useState<string | null>(null);
+  const [dealsFeedback, setDealsFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    api.menu
+      .getPublicMenu()
+      .then((categories) => {
+        if (!mounted) {
+          return;
+        }
+        const lookup: Record<string, Combo> = {};
+        categories.forEach((category) => {
+          category.items.forEach((item) => {
+            if (!item.slug || !item.isVisible) {
+              return;
+            }
+            lookup[item.slug] = mapMenuItemToCombo(item);
+          });
+        });
+        setMenuCombosBySlug(lookup);
+        setMenuLookupError(null);
+      })
+      .catch((error) => {
+        if (!mounted) {
+          return;
+        }
+        console.error(error);
+        setMenuLookupError("No pudimos sincronizar las ofertas con el catálogo.");
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!dealsFeedback) {
+      return;
+    }
+    const timer = window.setTimeout(() => setDealsFeedback(null), 3600);
+    return () => window.clearTimeout(timer);
+  }, [dealsFeedback]);
 
   const handleReorder = useCallback(
     (order: ApiOrder) => {
@@ -315,6 +425,37 @@ export function Home() {
       navigate("/checkout");
     },
     [addItem, clearCart, navigate]
+  );
+
+  const handleDealAction = useCallback(
+    (deal: DealCard) => {
+      if (!deal.productSlug) {
+        setDealsFeedback({
+          kind: "error",
+          message: "Esta oferta todavía no está vinculada a un producto real.",
+        });
+        return;
+      }
+      const combo = menuCombosBySlug[deal.productSlug];
+      if (!combo) {
+        setDealsFeedback({
+          kind: "error",
+          message: "No encontramos este producto en el catálogo. Actualizá la sección Publicar.",
+        });
+        return;
+      }
+      if (combo.audience === "registered" && !user) {
+        setLoginOpen(true);
+        setDealsFeedback({
+          kind: "error",
+          message: "Iniciá sesión para canjear esta oferta exclusiva.",
+        });
+        return;
+      }
+      addItem(combo, 1);
+      setDealsFeedback({ kind: "success", message: `${combo.name} se agregó al carrito.` });
+    },
+    [addItem, menuCombosBySlug, user]
   );
 
   const isAdmin = useMemo(
@@ -551,7 +692,7 @@ export function Home() {
         return;
       }
 
-      const message = `🔥 Probá Pollos Tello's y conseguí descuentos para tu próximo pedido. Usá mi código ${coupon.code} en https://www.pollostellos.com.ar`; // simple share text
+      const message = `🔥 Conocé ArtisLeona y obtené descuentos para tu próxima pieza. Usá mi código ${coupon.code} en https://artisleona.web.app`; // simple share text
       const shareUrl = `https://wa.me/?text=${encodeURIComponent(message)}`;
 
       window.open(shareUrl, "_blank", "noopener,noreferrer");
@@ -741,12 +882,24 @@ export function Home() {
 
   return (
     <>
-      <title>Pollos Tello's | Delivery de Alta Gastronomía en Zona Oeste</title>
+      <title>ArtisLeona | Arte, muralismo y tatuajes</title>
       <meta
         name="description"
-        content="Pedí online en Pollos Tello's. Disfrutá de nuestros combos premium con entrada, principal y postre. Entrega en menos de 45 minutos en Ciudadela, Villa Real, Versalles y más."
+        content="Explorá las obras y servicios de ArtisLeona: arte, muralismo, tatuajes y piezas únicas. Consultas y compras por WhatsApp."
       />
       <div className="home-hero">
+        {designError && (
+          <div className="home-design-alert" role="status" aria-live="polite">
+            <span>{designError}</span>
+            <button
+              type="button"
+              className="home-design-alert__action"
+              onClick={() => refetchDesignContent(true)}
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
         <div className="home-notice" aria-label="Beneficios de los combos">
           <div className="home-notice__track" role="presentation">
             {marqueeLines.map((text, index) => (
@@ -814,7 +967,17 @@ export function Home() {
         >
           <div className="home-deals__card">
             <header className="home-deals__header">
-              <h2>Ofertas</h2>
+              <div>
+                <h2>Ofertas</h2>
+                {menuLookupError && (
+                  <span className="home-deals__feedback home-deals__feedback--error">{menuLookupError}</span>
+                )}
+                {dealsFeedback && (
+                  <span className={`home-deals__feedback home-deals__feedback--${dealsFeedback.kind}`}>
+                    {dealsFeedback.message}
+                  </span>
+                )}
+              </div>
             </header>
             <ul className={`home-deals__grid${dealsSkeletonActive ? " home-deals__grid--loading" : ""}`}>
               {dealsSkeletonActive
@@ -830,27 +993,39 @@ export function Home() {
                       </div>
                     </li>
                   ))
-                : deals.map((deal) => (
-                    <li className="home-deal-card" key={deal.id}>
-                      <div className="home-deal-card__media" aria-hidden="true">
-                        <img src={deal.image} alt="" loading="lazy" />
-                      </div>
-                      <div className="home-deal-card__body">
-                        <span className="home-deal-card__title">{deal.title}</span>
-                        <div className="home-deal-card__price-block">
-                          {deal.previousPrice && (
-                            <span className="home-deal-card__price--previous">{deal.previousPrice}</span>
-                          )}
-                          <div className="home-deal-card__price-current">
-                            <span className="home-deal-card__price">{deal.price}</span>
-                            {deal.discountLabel && (
-                              <span className="home-deal-card__discount">{deal.discountLabel}</span>
-                            )}
-                          </div>
+                : dealsLimited.map((deal) => {
+                    const linkedProduct = deal.productSlug ? menuCombosBySlug[deal.productSlug] : undefined;
+                    const actionable = Boolean(linkedProduct);
+                    return (
+                      <li className="home-deal-card" key={deal.id}>
+                        <div className="home-deal-card__media" aria-hidden="true">
+                          <img src={deal.image} alt="" loading="lazy" />
                         </div>
-                      </div>
-                    </li>
-                  ))}
+                        <div className="home-deal-card__body">
+                          <span className="home-deal-card__title">{deal.title}</span>
+                          <div className="home-deal-card__price-block">
+                            {deal.previousPrice && (
+                              <span className="home-deal-card__price--previous">{deal.previousPrice}</span>
+                            )}
+                            <div className="home-deal-card__price-current">
+                              <span className="home-deal-card__price">{deal.price}</span>
+                              {deal.discountLabel && (
+                                <span className="home-deal-card__discount">{deal.discountLabel}</span>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className={`home-deal-card__cta${actionable ? "" : " home-deal-card__cta--ghost"}`}
+                            onClick={() => handleDealAction(deal)}
+                            disabled={!actionable}
+                          >
+                            + Agregar
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
             </ul>
           </div>
         </section>
@@ -888,13 +1063,13 @@ export function Home() {
         >
           <header className="home-hero-card__header">
             <span className="home-hero-card__eyebrow">
-              Delivery premium en el oeste
+              Arte y proyectos a medida
             </span>
             <h1 id="home-hero-title" className="home-hero-card__title">
-              Delivery de Pollos a las Brasas
+              Arte, muralismo y tatuajes
             </h1>
             <p className="home-hero-card__subtitle">
-              Alta gastronomía sin espera
+              Piezas únicas y consultas directas
             </p>
           </header>
           <p className="home-hero-card__copy">
@@ -908,38 +1083,38 @@ export function Home() {
           aria-labelledby="home-zone-title"
         >
           <header className="home-zone-card__header">
-            <h2 id="home-zone-title">Zona de reparto</h2>
+            <h2 id="home-zone-title">Contactos y disponibilidad</h2>
             <p className="home-zone-card__copy">
-              Entregamos en menos de 45 minutos en los barrios destacados.
+              Coordiná tu mural, tattoo o pieza personalizada. Atención remota y en estudio.
             </p>
           </header>
-          <div className="zone-marquee" aria-label="Zonas disponibles">
+          <div className="zone-marquee" aria-label="Disponibilidad">
             <div className="zone-marquee__track" aria-hidden>
-              <span className="zone-marquee__item">CIUDADELA</span>
+              <span className="zone-marquee__item">MURALES</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VILLA REAL</span>
+              <span className="zone-marquee__item">TATUAJES</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VERSALLES</span>
+              <span className="zone-marquee__item">ILUSTRACIÓN</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VILLA RAFFO</span>
+              <span className="zone-marquee__item">PRINTS</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">CASEROS</span>
+              <span className="zone-marquee__item">COMISIONES</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">CIUDADELA</span>
+              <span className="zone-marquee__item">MURALES</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VILLA REAL</span>
+              <span className="zone-marquee__item">TATUAJES</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VERSALLES</span>
+              <span className="zone-marquee__item">ILUSTRACIÓN</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">VILLA RAFFO</span>
+              <span className="zone-marquee__item">PRINTS</span>
               <span className="zone-marquee__bullet">•</span>
-              <span className="zone-marquee__item">CASEROS</span>
+              <span className="zone-marquee__item">COMISIONES</span>
             </div>
           </div>
           <div className="map-container" aria-label="Cobertura de reparto">
             <img
               src="/mapa.png"
-              alt="Mapa de la zona de reparto de Pollos Tello's"
+              alt="Mapa de contacto ArtisLeona"
               draggable={false}
             />
             <div className="radar-overlay" aria-hidden="true" />

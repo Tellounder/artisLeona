@@ -1,6 +1,6 @@
-# Pollos Tello’s – Frontend
+# ArtisLeona – Frontend
 
-Aplicación web (React + Vite) que combina catálogo digital, checkout asistido por WhatsApp y fidelización. Este README documenta el estado final del proyecto antes de iniciar nuevas migraciones.
+Aplicación web (React + Vite) para el portafolio y tienda de ArtisLeona: arte, muralismo, tatuajes y piezas únicas. Incluye catálogo editable, checkout asistido por WhatsApp y panel admin.
 
 ---
 
@@ -18,7 +18,7 @@ Aplicación web (React + Vite) que combina catálogo digital, checkout asistido 
 
 | Ruta | Descripción |
 |------|-------------|
-| `src/pages/Home.tsx` | Dashboard público: progreso de usuario, acceso a descuentos. |
+| `src/pages/Home.tsx` | Dashboard público legacy. La landing actual está en `src/pages/ArtisHome.tsx`. |
 | `src/pages/Menu.tsx` | Renderiza secciones dinámicas del menú (combos, individuales, extras). |
 | `src/pages/Checkout.tsx` | Formulario mixto (invitado/registrado) y disparo a WhatsApp + API `/orders`. |
 | `src/components/admin/AdminPublishSection.tsx` | Gestor de secciones y productos (optimiza imágenes, audiencias). |
@@ -34,9 +34,9 @@ Aplicación web (React + Vite) que combina catálogo digital, checkout asistido 
 Crear un archivo `.env` (no se versiona) con las siguientes claves:
 
 ```bash
-VITE_API_URL=https://pollos-tellos-api.onrender.com    # Endpoint del backend NestJS
-VITE_API_KEY=xxx                                       # Mismo valor que API_KEY en Render
-VITE_ADMIN_EMAIL=admin@pollostellos.com                # Email habilitado para /admin
+VITE_API_URL=https://artisleona-api.onrender.com    # Endpoint del backend NestJS
+VITE_API_KEY=xxx                                   # Mismo valor que API_KEY en el backend
+VITE_ADMIN_EMAIL=artisleona@gmail.com              # Email habilitado para /admin
 
 # Firebase Auth
 VITE_FIREBASE_API_KEY=…
@@ -118,4 +118,4 @@ La build genera los artefactos en `dist/` y actualiza el service worker. Tras de
 4. Ajustar copy de checkout/fidelización y crear secciones/productos desde el admin.  
 5. Seguir el README del backend para replicar la API y conectar ambos proyectos.
 
-Este documento cierra la versión Pollos Tello’s y deja listo el código para futuras adaptaciones privadas.
+Este documento cierra la versión ArtisLeona y deja listo el código para futuras adaptaciones privadas.

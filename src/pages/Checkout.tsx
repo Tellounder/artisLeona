@@ -32,7 +32,7 @@ const formatArs = (value: number) =>
 const formatOrderCode = (orderNumber: number) => `PT-${orderNumber.toString().padStart(5, "0")}`;
 
 const promoExtra = EXTRAS.find((extra) => extra.id === "deshuesado") ?? null;
-const BRAND_NAME = "Pollos Tello’s";
+const BRAND_NAME = "ArtisLeona";
 
 const escapeHtml = (value: string) =>
   value
@@ -560,7 +560,7 @@ const Checkout: React.FC = () => {
 
   const buildPedidoMessage = useCallback(
     (orderCode?: string) => {
-      let intro = `🍗 NUEVO PEDIDO - POLLOS TELLO’S\n\n`;
+      let intro = `🎨 NUEVO PEDIDO - ARTISLEONA\n\n`;
 
       intro += `\t\u{200B}👤 Cliente: ${form.customerName || user?.displayName || "Invitado"}\n`;
       if (orderCode) {

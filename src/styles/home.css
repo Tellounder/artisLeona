@@ -9,6 +9,35 @@
   box-sizing: border-box;
 }
 
+.home-design-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, rgba(255, 255, 255, 0.85));
+  font-size: 0.9rem;
+  color: var(--text-strong);
+  margin-bottom: clamp(10px, 2vw, 16px);
+}
+
+.home-design-alert__action {
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  background: transparent;
+  color: var(--primary);
+  border-radius: var(--btn-radius);
+  padding: 6px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.home-design-alert__action:hover,
+.home-design-alert__action:focus-visible {
+  background: color-mix(in srgb, var(--primary) 10%, rgba(255, 255, 255, 0.6));
+}
+
 .home-shell {
   --shell-padding: clamp(16px, 4vw, 24px);
   width: 100%;
@@ -143,6 +172,21 @@
   gap: clamp(12px, 3vw, 18px);
 }
 
+.home-deals__feedback {
+  display: inline-block;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.home-deals__feedback--error {
+  color: #ff8a80;
+}
+
+.home-deals__feedback--success {
+  color: #26a65b;
+}
+
 .home-deals__header h2 {
   font-size: 1.15rem;
   margin: 0;
@@ -217,6 +261,38 @@
   display: flex;
   align-items: baseline;
   gap: 8px;
+}
+
+.home-deal-card__cta {
+  margin-top: 8px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--primary-dark);
+  background: var(--primary);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.85rem;
+  padding: 4px 14px;
+  transition: transform 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.home-deal-card__cta:hover:not(:disabled),
+.home-deal-card__cta:focus-visible:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.15);
+}
+
+.home-deal-card__cta:disabled {
+  cursor: not-allowed;
+}
+
+.home-deal-card__cta--ghost {
+  background: transparent;
+  border-color: rgba(0, 0, 0, 0.2);
+  color: var(--text-muted);
 }
 
 .home-deal-card__price {

@@ -18,6 +18,12 @@ import ordersStyles from "./AdminOrders.module.css";
 import { Skeleton } from "components/ui/Skeleton";
 import { KitchenOverlay } from "components/admin/KitchenOverlay";
 import { AdminPublishSection } from "components/admin/AdminPublishSection";
+import {
+  PUBLISH_STATUS_EVENT,
+  type PublishLogEntry,
+  type PublishMetaState,
+  type PublishStatusEventDetail,
+} from "utils/publishStatus";
 
 type AdminSectionId = "orders" | "publish" | "clients" | "discounts" | "codes" | "operations";
 
@@ -168,24 +174,45 @@ const ORDER_TABS: Array<{
 
 type StatusFilterId = "all" | "active" | "pending" | "preparing" | "confirmed" | "fulfilled" | "cancelled";
 
-const STATUS_FILTERS: Array<{ id: StatusFilterId; label: string; statuses?: OrderStatus[] }> = [
-  { id: "all", label: "Todos" },
-  { id: "active", label: "Activos", statuses: ["PENDING", "PREPARING", "CONFIRMED"] },
-  { id: "pending", label: "Pendientes", statuses: ["PENDING"] },
-  { id: "preparing", label: "En preparación", statuses: ["PREPARING"] },
-  { id: "confirmed", label: "Listos", statuses: ["CONFIRMED"] },
-  { id: "fulfilled", label: "Completados", statuses: ["FULFILLED"] },
-  { id: "cancelled", label: "Cancelados", statuses: ["CANCELLED"] },
+type StatusFilterConfig = {
+  id: StatusFilterId;
+  label: string;
+  emoji: string;
+  helper: string;
+  statuses?: OrderStatus[];
+};
+
+const STATUS_FILTERS: StatusFilterConfig[] = [
+  { id: "all", label: "Todos", emoji: "🔄", helper: "Pipeline completo" },
+  {
+    id: "active",
+    label: "Activos",
+    emoji: "⚡",
+    helper: "Pendientes + en curso",
+    statuses: ["PENDING", "PREPARING", "CONFIRMED"],
+  },
+  { id: "pending", label: "Pendientes", emoji: "📝", helper: "Sin tomar", statuses: ["PENDING"] },
+  { id: "preparing", label: "En preparación", emoji: "🍳", helper: "Cocina", statuses: ["PREPARING"] },
+  { id: "confirmed", label: "Listos", emoji: "✅", helper: "Para entregar", statuses: ["CONFIRMED"] },
+  { id: "fulfilled", label: "Completados", emoji: "🎉", helper: "Cerrados", statuses: ["FULFILLED"] },
+  { id: "cancelled", label: "Cancelados", emoji: "⛔", helper: "Anulados", statuses: ["CANCELLED"] },
 ];
 
 type TimeFilterId = "all" | "last15" | "last60" | "today" | "yesterday";
 
-const TIME_FILTERS: Array<{ id: TimeFilterId; label: string }> = [
-  { id: "all", label: "Todo" },
-  { id: "last15", label: "Últimos 15 min" },
-  { id: "last60", label: "Última hora" },
-  { id: "today", label: "Hoy" },
-  { id: "yesterday", label: "Ayer" },
+type TimeFilterConfig = {
+  id: TimeFilterId;
+  label: string;
+  emoji: string;
+  helper: string;
+};
+
+const TIME_FILTERS: TimeFilterConfig[] = [
+  { id: "all", label: "Todo", emoji: "🕰️", helper: "Sin límite" },
+  { id: "last15", label: "Últimos 15 min", emoji: "⚡", helper: "Rápidos" },
+  { id: "last60", label: "Última hora", emoji: "⏱️", helper: "Última hora" },
+  { id: "today", label: "Hoy", emoji: "🌞", helper: "Jornada actual" },
+  { id: "yesterday", label: "Ayer", emoji: "🌙", helper: "Turno anterior" },
 ];
 
 const SLA_PENDING_MINUTES = 12;
@@ -255,6 +282,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
   };
   const [activeSection, setActiveSection] = useState<AdminSectionId>(initialSection);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const guaranteeClosedSidebar = useCallback(() => setSidebarOpen(false), []);
 
   const [orders, setOrders] = useState<ApiOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -284,6 +312,10 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
   const [discountValue, setDiscountValue] = useState("5000");
   const [grantingDiscount, setGrantingDiscount] = useState(false);
   const [issuingCoupons, setIssuingCoupons] = useState(false);
+  const [publishHistory, setPublishHistory] = useState<PublishLogEntry[]>([]);
+  const [publishMeta, setPublishMeta] = useState<PublishMetaState>({});
+  const [publishStatusLoading, setPublishStatusLoading] = useState(true);
+  const [publishStatusError, setPublishStatusError] = useState<string | null>(null);
 
   const [discountsBootstrapped, setDiscountsBootstrapped] = useState(false);
   const [discountCodes, setDiscountCodes] = useState<ApiDiscountCode[]>([]);
@@ -337,6 +369,65 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
     setOperationsFold((previous) => ({ ...previous, [key]: !previous[key] }));
   const closeRewardModal = () => setRewardModalOpen(false);
   const closeCodesModal = () => setCodesModalOpen(false);
+
+  const lastPublishEntry = publishHistory[0] ?? null;
+  const lastPublishLabel = lastPublishEntry
+    ? dateTimeFormatter.format(new Date(lastPublishEntry.publishedAt))
+    : "Nunca publicado";
+  const lastMenuVersionLabel = publishMeta.lastMenuVersion
+    ? dateTimeFormatter.format(new Date(publishMeta.lastMenuVersion))
+    : "Sin sincronizar";
+
+  const handleGoToPublish = useCallback(() => {
+    guaranteeClosedSidebar();
+    setActiveSection("publish");
+  }, [guaranteeClosedSidebar]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadStatus = async () => {
+      try {
+        setPublishStatusLoading(true);
+        const status = await api.design.getPublishStatus();
+        if (!mounted) {
+          return;
+        }
+        setPublishHistory(status.history ?? []);
+        setPublishMeta(status.meta ?? {});
+        setPublishStatusError(null);
+      } catch (error) {
+        if (!mounted) {
+          return;
+        }
+        console.error(error);
+        setPublishStatusError("No pudimos cargar el estado de publicación.");
+      } finally {
+        if (mounted) {
+          setPublishStatusLoading(false);
+        }
+      }
+    };
+
+    const handleEvent = (event: Event) => {
+      const custom = event as CustomEvent<PublishStatusEventDetail>;
+      if (!custom.detail) {
+        return;
+      }
+      setPublishHistory(custom.detail.history ?? []);
+      setPublishMeta(custom.detail.meta ?? {});
+    };
+
+    loadStatus().catch(() => undefined);
+    if (typeof window !== "undefined") {
+      window.addEventListener(PUBLISH_STATUS_EVENT, handleEvent as EventListener);
+    }
+    return () => {
+      mounted = false;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(PUBLISH_STATUS_EVENT, handleEvent as EventListener);
+      }
+    };
+  }, []);
 
   const loadOrders = useCallback(async () => {
     setOrdersLoading(true);
@@ -918,7 +1009,6 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
 
   const toggleSidebar = () => setSidebarOpen((prev) => !prev);
 
-  const guaranteeClosedSidebar = () => setSidebarOpen(false);
 
   const handleSectionChange = (section: AdminSectionId) => {
     setActiveSection(section);
@@ -1212,7 +1302,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
                   </div>
                   <form className={ordersStyles.chatForm} onSubmit={(event) => handleSendMessage(event)}>
                     <textarea
-                      placeholder="Ej: Estamos preparando tus pollos, sale en 10 minutos."
+                      placeholder="Ej: Estamos preparando tu proyecto, sale en 10 minutos."
                       value={messageDraft}
                       onChange={(event) => setMessageDraft(event.target.value)}
                       disabled={sendingMessage}
@@ -1242,95 +1332,103 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
 
     return (
       <section className={cn("admin-section admin-section--orders", ordersStyles.root)} aria-label="Gestión de pedidos">
-        <header className={cn("admin-section__head", ordersStyles.header)}>
-          <div className={ordersStyles.titleGroup}>
-            <h2>Pipeline de pedidos</h2>
-            <p>Visualizá el flujo completo: pendientes, preparación, listos y completados.</p>
-          </div>
-          <div className="admin-section__actions">
-            <button type="button" className="btn-secondary" onClick={() => setKitchenOpen(true)}>
-              Abrir modo cocina
-            </button>
-            <button type="button" className="btn-ghost btn-pill" onClick={loadOrders} disabled={ordersLoading}>
-              {ordersLoading ? "Actualizando…" : "Actualizar"}
-            </button>
-          </div>
-        </header>
+        <div className={ordersStyles.railActions}>
+          <button type="button" className="btn-secondary" onClick={() => setKitchenOpen(true)}>
+            Abrir modo cocina
+          </button>
+          <button type="button" className="btn-ghost btn-pill" onClick={loadOrders} disabled={ordersLoading}>
+            {ordersLoading ? "Actualizando…" : "Actualizar"}
+          </button>
+        </div>
         {ordersError && <p className="admin-notice admin-notice--error">{ordersError}</p>}
 
         <div className={ordersStyles.filters} role="group" aria-label="Filtros de pedidos">
-          <div className={ordersStyles.filterGroup}>
-            <span className={ordersStyles.filterLabel}>Estado</span>
-            <div className={ordersStyles.filterSegmentation}>
-              {STATUS_FILTERS.map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  className={cn(
-                    ordersStyles.filterChip,
-                    statusFilter === filter.id && ordersStyles.filterChipActive
-                  )}
-                  onClick={() => setStatusFilter(filter.id)}
-                >
-                  {filter.label}
-                </button>
-              ))}
+          <div className={ordersStyles.filterRail}>
+            <div className={ordersStyles.filterRailGroup}>
+              <span className={ordersStyles.filterLabel}>Estado</span>
+              <div className={ordersStyles.filterRailScroller}>
+                <div className={ordersStyles.filterRailTrack}>
+                  {STATUS_FILTERS.map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      className={cn(
+                        ordersStyles.filterChip,
+                        statusFilter === filter.id && ordersStyles.filterChipActive
+                      )}
+                      onClick={() => setStatusFilter(filter.id)}
+                    >
+                      <span className={ordersStyles.filterChipEmoji} aria-hidden="true">
+                        {filter.emoji}
+                      </span>
+                      <span className={ordersStyles.filterChipLabel}>{filter.label}</span>
+                      <span className={ordersStyles.filterChipHelper}>{filter.helper}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
 
-          <div className={ordersStyles.filterGroup}>
-            <span className={ordersStyles.filterLabel}>Tiempo</span>
-            <div className={ordersStyles.filterSegmentation}>
-              {TIME_FILTERS.map((filter) => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  className={cn(
-                    ordersStyles.filterChip,
-                    timeFilter === filter.id && ordersStyles.filterChipActive
-                  )}
-                  onClick={() => setTimeFilter(filter.id)}
-                >
-                  {filter.label}
-                </button>
-              ))}
+            <div className={ordersStyles.filterRailGroup}>
+              <span className={ordersStyles.filterLabel}>Tiempo</span>
+              <div className={ordersStyles.filterRailScroller}>
+                <div className={ordersStyles.filterRailTrack}>
+                  {TIME_FILTERS.map((filter) => (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      className={cn(
+                        ordersStyles.filterChip,
+                        timeFilter === filter.id && ordersStyles.filterChipActive
+                      )}
+                      onClick={() => setTimeFilter(filter.id)}
+                    >
+                      <span className={ordersStyles.filterChipEmoji} aria-hidden="true">
+                        {filter.emoji}
+                      </span>
+                      <span className={ordersStyles.filterChipLabel}>{filter.label}</span>
+                      <span className={ordersStyles.filterChipHelper}>{filter.helper}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
 
-          <div className={ordersStyles.filterGroup}>
-            <label className={ordersStyles.filterLabel} htmlFor="orders-search-input">
-              Buscar
-            </label>
-            <div className={ordersStyles.filterInline}>
-              <input
-                id="orders-search-input"
-                type="search"
-                placeholder="Nombre, email o código PT"
-                value={searchDraft}
-                onChange={(event) => setSearchDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    setSearchQuery(searchDraft);
-                  }
-                }}
-                className={ordersStyles.filterInput}
-              />
-              <button type="button" className="btn-secondary btn-sm" onClick={() => setSearchQuery(searchDraft)}>
+            <div className={ordersStyles.filterRailGroup}>
+              <label className={ordersStyles.filterLabel} htmlFor="orders-search-input">
                 Buscar
-              </button>
-              {searchQuery && (
-                <button
-                  type="button"
-                  className={cn("btn-soft btn-sm", ordersStyles.filterClear)}
-                  onClick={() => {
-                    setSearchDraft("");
-                    setSearchQuery("");
+              </label>
+              <div className={ordersStyles.filterInline}>
+                <input
+                  id="orders-search-input"
+                  type="search"
+                  placeholder="Nombre, email o código PT"
+                  value={searchDraft}
+                  onChange={(event) => setSearchDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      setSearchQuery(searchDraft);
+                    }
                   }}
-                >
-                  Limpiar
+                  className={ordersStyles.filterInput}
+                />
+                <button type="button" className="btn-secondary btn-sm" onClick={() => setSearchQuery(searchDraft)}>
+                  Buscar
                 </button>
-              )}
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className={cn("btn-soft btn-sm", ordersStyles.filterClear)}
+                    onClick={() => {
+                      setSearchDraft("");
+                      setSearchQuery("");
+                    }}
+                  >
+                    Limpiar
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -2308,6 +2406,37 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
       break;
   }
 
+  const renderPublishStatusBanner = () => {
+    const hasPublish = Boolean(lastPublishEntry);
+    return (
+      <section className={`admin-status-banner${hasPublish ? "" : " admin-status-banner--empty"}`}>
+        <div className="admin-status-banner__body">
+          <span className="admin-status-banner__label">
+            {hasPublish ? "Última publicación" : "Todavía no publicaste el sitio"}
+          </span>
+          {hasPublish ? (
+            <>
+              <strong>{lastPublishLabel}</strong>
+              <span>
+                {lastPublishEntry?.publishedBy} · {lastPublishEntry?.menuSummary.categories} secciones · {lastPublishEntry?.menuSummary.products} productos
+              </span>
+              <small>Menú sincronizado: {lastMenuVersionLabel}</small>
+            </>
+          ) : (
+            <p>Publicá por primera vez desde la sección Publicar para que el público vea tus combos.</p>
+          )}
+          {publishStatusLoading && <small>Sincronizando estado…</small>}
+          {publishStatusError && <small>{publishStatusError}</small>}
+        </div>
+        <div className="admin-status-banner__actions">
+          <button type="button" className="btn-pill btn-ghost" onClick={handleGoToPublish}>
+            Ir a Publicar
+          </button>
+        </div>
+      </section>
+    );
+  };
+
   return (
     <>
       <div className="admin-hub">
@@ -2315,7 +2444,7 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
           <div className="admin-hub__brand">
             <span>🐔</span>
             <div>
-              <strong>Pollos Tello’s</strong>
+              <strong>ArtisLeona</strong>
               <small>Control Center</small>
             </div>
           </div>
@@ -2377,22 +2506,28 @@ export function AdminPanel({ initialSection = "orders" }: AdminPanelProps) {
             </div>
             <div className="admin-hub__user">
               <span>{user.displayName ?? user.email ?? "Admin"}</span>
-              <small>Equipo Pollos Tello’s</small>
+              <small>Equipo ArtisLeona</small>
             </div>
           </header>
-          <nav className="admin-hub__tabs" aria-label="Secciones de administración">
-            {SECTION_CONFIG.map((section) => (
-              <button
-                key={`tab-${section.id}`}
-                type="button"
-                className={`admin-hub__tab${activeSection === section.id ? " is-active" : ""}`}
-                onClick={() => handleSectionChange(section.id)}
-              >
-                {section.label}
-              </button>
-            ))}
+          <nav className="admin-hub__tabs-carousel" aria-label="Secciones de administración">
+            <div className="admin-hub__tabs">
+              {SECTION_CONFIG.map((section) => (
+                <button
+                  key={`tab-${section.id}`}
+                  type="button"
+                  className={`admin-hub__tab${activeSection === section.id ? " is-active" : ""}`}
+                  onClick={() => handleSectionChange(section.id)}
+                >
+                  <span className="admin-hub__tab-icon">{section.emoji}</span>
+                  <span className="admin-hub__tab-label">{section.label}</span>
+                </button>
+              ))}
+            </div>
           </nav>
-          <main className="admin-hub__content">{sectionContent}</main>
+          <main className="admin-hub__content">
+            {renderPublishStatusBanner()}
+            {sectionContent}
+          </main>
         </div>
       </div>
       <CancelOrderModal

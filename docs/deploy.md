@@ -2,7 +2,7 @@
 
 ## Variables (.env)
 
-- `VITE_API_URL` → https://pollos-tellos-api.onrender.com
+- `VITE_API_URL` → https://artisleona-api.onrender.com
 - `VITE_FIREBASE_API_KEY`
 - `VITE_FIREBASE_AUTH_DOMAIN`
 - `VITE_FIREBASE_PROJECT_ID`
@@ -20,7 +20,7 @@
 
 ## Firebase Auth
 
-- En `Authentication → Sign-in method → Google` agregar `https://pollostellos.com.ar` y `https://www.pollostellos.com.ar` en **Authorized domains**.
+- En `Authentication → Sign-in method → Google` agregar `https://artisleona.web.app` en **Authorized domains**.
 - Tras el deploy abrir en modo incógnito para forzar el bundle nuevo.
 
 ## QA rápido

@@ -4,14 +4,6 @@
   gap: clamp(18px, 3vw, 28px);
 }
 
-.header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: clamp(12px, 2vw, 18px);
-  flex-wrap: wrap;
-}
-
 .viewToggle {
   display: inline-flex;
   background: color-mix(in srgb, var(--card) 95%, rgba(255, 255, 255, 0.05));
@@ -42,23 +34,12 @@
   color: var(--text-strong);
 }
 
-.titleGroup {
+.railActions {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.titleGroup h2 {
-  margin: 0 0 4px;
-  font-family: var(--font-serif);
-  font-size: clamp(1.4rem, 2.4vw, 1.8rem);
-  color: var(--text-strong);
-}
-
-.titleGroup p {
-  margin: 0;
-  color: var(--text-muted);
-  max-width: 56ch;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .stats {
@@ -148,20 +129,18 @@
   color: var(--text-strong);
 }
 
-.filters {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
-  padding: 12px 14px;
-  border-radius: calc(var(--radius-md) - 2px);
-  background: color-mix(in srgb, var(--card) 96%, rgba(255, 255, 255, 0.05));
-  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-.filterGroup {
+.filterRail {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 18px;
+  border-radius: calc(var(--radius-md) - 2px);
+  padding: 10px 0 16px;
+}
+
+.filterRailGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .filterLabel {
@@ -171,26 +150,79 @@
   color: var(--text-muted);
 }
 
-.filterSegmentation {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.filterRailScroller {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-inline: contain;
+  touch-action: pan-x;
+}
+
+.filterRailScroller::-webkit-scrollbar {
+  display: none;
+}
+
+.filterRailTrack {
+  display: inline-flex;
+  gap: 12px;
+  padding: 8px 2px;
+  width: max-content;
+  min-width: max-content;
 }
 
 .filterChip {
+  flex: 0 0 220px;
+  min-width: 180px;
+  max-width: 260px;
+}
+
+.filterChip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   border: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-  background: color-mix(in srgb, var(--card) 96%, rgba(255, 255, 255, 0.05));
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 0.82rem;
+  background: color-mix(in srgb, var(--card) 96%, rgba(255, 255, 255, 0.06));
+  border-radius: 18px;
+  padding: 14px 18px;
   cursor: pointer;
   color: var(--text-muted);
-  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.2s ease;
+}
+
+.filterChipEmoji {
+  width: 48px;
+  height: 48px;
+  border-radius: 20%;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  background: color-mix(in srgb, var(--card) 88%, rgba(255, 255, 255, 0.12));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #ffffff 30%, transparent);
+}
+
+.filterChipLabel {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: inherit;
+  text-align: center;
+}
+
+.filterChipHelper {
+  font-size: 0.72rem;
+  color: color-mix(in srgb, var(--text-muted) 90%, rgba(255, 255, 255, 0.5));
+  text-align: center;
 }
 
 .filterChip:hover {
   background: color-mix(in srgb, var(--primary) 12%, var(--card) 88%);
   color: var(--text-strong);
+  transform: translateY(-1px);
 }
 
 .filterChipActive {
@@ -615,7 +647,6 @@
   transition: transform 0.2s ease;
 }
 
-.foldButtonOpen {}
 
 .foldButtonOpen .foldChevron {
   transform: rotate(180deg);

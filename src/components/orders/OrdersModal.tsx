@@ -75,7 +75,7 @@ const TIMELINE_STEPS: TimelineStepConfig[] = [
   {
     status: "PREPARING",
     title: "En preparación",
-    description: "Estamos preparando tus pollos a las brasas.",
+    description: "Estamos preparando tu proyecto.",
   },
   {
     status: "CONFIRMED",

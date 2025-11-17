@@ -195,7 +195,7 @@ export function Thanks() {
   const ringOffset = ringCircumference * (1 - countdownRatio);
   return (
     <>
-      <title>¡Gracias por tu pedido! | Pollos Tello&apos;s</title>
+      <title>¡Gracias por tu pedido! | ArtisLeona</title>
       <meta name="robots" content="noindex, nofollow" />
       <section className="thanks-shell" aria-live="polite">
         <div

@@ -125,11 +125,11 @@ function TrustBlock() {
 function LegalBlock() {
   return (
     <div className="footer-legal" aria-label="Información legal y redes sociales">
-      <p className="footer-legal__copy">© 2025 Pollos Tello’s. Todos los derechos reservados.</p>
+      <p className="footer-legal__copy">© 2025 ArtisLeona. Todos los derechos reservados.</p>
       <nav className="footer-legal__links" aria-label="Enlaces legales">
         <Link to="/legales/terminos">Términos</Link>
         <span aria-hidden>•</span>
-        <a href="mailto:consultaspollostellos@gmail.com">Contacto</a>
+        <a href="mailto:artisleona@gmail.com">Contacto</a>
       </nav>
       <div className="footer-legal__social" aria-label="Redes sociales">
         <a
@@ -137,7 +137,7 @@ function LegalBlock() {
           href="https://instagram.com"
           target="_blank"
           rel="noreferrer"
-          aria-label="Instagram Pollos Tello’s"
+          aria-label="Instagram ArtisLeona"
         >
           <FaInstagram aria-hidden />
         </a>
@@ -146,7 +146,7 @@ function LegalBlock() {
           href="https://www.tiktok.com"
           target="_blank"
           rel="noreferrer"
-          aria-label="TikTok Pollos Tello’s"
+          aria-label="TikTok ArtisLeona"
         >
           <FaTiktok aria-hidden />
         </a>

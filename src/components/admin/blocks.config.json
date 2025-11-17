@@ -1,0 +1,39 @@
+{
+  "notice": [
+    "title",
+    "body"
+  ],
+  "carousel": [
+    "title",
+    "body"
+  ],
+  "news": [
+    "title",
+    "body"
+  ],
+  "deals": [
+    "title",
+    "body",
+    "action"
+  ],
+  "signup": [
+    "title",
+    "action"
+  ],
+  "zone": [
+    "title",
+    "body"
+  ],
+  "menu-hero": [
+    "title",
+    "body"
+  ],
+  "menu-skeleton": [
+    "title",
+    "body"
+  ],
+  "menu-extras": [
+    "title",
+    "body"
+  ]
+}

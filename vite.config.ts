@@ -33,6 +33,8 @@ export default defineConfig({
       store: path.resolve(__dirname, "src/store"),
       config: path.resolve(__dirname, "src/config"),
       constants: path.resolve(__dirname, "src/constants"),
+      data: path.resolve(__dirname, "src/data"),
+      assets: path.resolve(__dirname, "src/assets"),
     },
   },
   plugins: [
@@ -41,13 +43,13 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg", "apple-touch-icon.png", "icono.png"],
       manifest: {
-        name: "Pollos Tello's",
-        short_name: "Pollos Tello's",
+        name: "ArtisLeona",
+        short_name: "ArtisLeona",
         start_url: "/",
         display: "standalone",
-        background_color: "#f8efe7",
-        theme_color: "#c8102e",
-        description: "Alta gastronomía sin espera.",
+        background_color: "#ffffff",
+        theme_color: "#132b4e",
+        description: "Portafolio y tienda de arte, muralismo y tatuajes.",
         icons: [
           {
             src: "/icons-192.png",
@@ -67,7 +69,7 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5 MB
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/pollos-tellos-api\.onrender\.com\/.*$/,
+            urlPattern: /^https:\/\/artisleona-api\.onrender\.com\/.*$/,
             handler: "NetworkFirst",
             options: {
               cacheName: "api-cache",

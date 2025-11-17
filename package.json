@@ -1,5 +1,5 @@
 {
-  "name": "pollos-tellos",
+  "name": "artisleona",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,10 +9,11 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest",
-    "optimize:png" : "find src/assets -type f -name '*.png' -exec pngquant --quality=60-80 --ext .png --force {} \\;",
+    "optimize:png": "find src/assets -type f -name '*.png' -exec pngquant --quality=60-80 --ext .png --force {} \\;",
     "optimize:jpg": "find src/assets -type f \\( -iname '*.jpg' -o -iname '*.jpeg' \\) -exec mogrify -strip -interlace Plane -quality 80 {} \\;"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.81.1",
     "firebase": "^12.2.1",
     "framer-motion": "^12.23.13",
     "lucide-react": "^0.542.0",

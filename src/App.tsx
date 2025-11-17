@@ -6,6 +6,7 @@ import { Outlet, Route, Routes, useLocation, useNavigate } from "react-router-do
 import { Header } from "components/layout/Header";
 import { CartDrawer } from "components/cart/CartDrawer";
 import { Home } from "pages/Home";
+import { ArtisHome } from "pages/ArtisHome";
 import { Menu } from "pages/Menu";
 import { Checkout } from "pages/Checkout";
 import { Thanks } from "pages/Thanks";
@@ -49,7 +50,8 @@ function App() {
           />
         }
       >
-        <Route path="/" element={<Home />} />
+        <Route path="/" element={<ArtisHome />} />
+        <Route path="/legacy-home" element={<Home />} />
         <Route path="/menu" element={<Menu />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/legales/terminos" element={<Terms />} />

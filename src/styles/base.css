@@ -3,6 +3,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Global skeleton overlay */
+
+
 html {
   font-size: var(--fs-base);
   font-family: var(--font-sans);
@@ -24,7 +27,7 @@ body {
   font-family: var(--font-sans);
   line-height: 1.1;
   color: var(--text-base);
-  background: var(--bg-gradient), var(--bg);
+  background: linear-gradient(180deg, var(--verde-mural) 0%, var(--blanco-algodon) 90%);
   position: relative;
   min-height: 100vh;
   display: flex;
@@ -79,6 +82,7 @@ main,
   position: relative;
   z-index: 1;
   animation: view-fade-slide 0.35s ease forwards;
+  background: linear-gradient(180deg, var(--verde-mural) 0%, var(--blanco-algodon) 90%);
 }
 
 .container {
@@ -250,6 +254,7 @@ button:focus-visible,
 .btn-soft:focus-visible,
 .btn-ghost:focus-visible {
   outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 button:active,
@@ -325,7 +330,7 @@ button:disabled,
   position: sticky;
   top: 0;
   z-index: 120;
-  background: color-mix(in srgb, var(--background-alt) 92%, rgba(255, 255, 255, 0.35));
+  background: linear-gradient(180deg, #35fc6545 0%, #ffffff 85%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
 }
 
@@ -333,31 +338,33 @@ button:disabled,
 }
 
 .app-navbar__bounds {
-    background-color: #fff1e6;
+    background-color: transparent;
     width: 100%;
     max-width: var(--page-max, 100%);
     margin: 0 auto;
-    padding: 6px clamp(0px, 1vw, 17px);
+    padding: 8px clamp(6px, 2vw, 18px);
     display: flex;
     align-items: center;
     justify-content: space-between;
 }
 
 .app-navbar__logo {
-    margin-left: 10px;
-    border-width: 1px;
-    border-style: solid;
-    border-color: #d16c02;
-    width: 65px;
-    height: 41px;
-    border-radius: 16%;
-    background: var(--surface-light);
+    margin-left: 6px;
+    width: 120px;
+    height: auto;
+    border: none;
+    border-radius: 0;
+    background: transparent;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
 }
 
-
+.app-navbar__logo img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
 
 .app-navbar__actions {
   display: flex;
@@ -403,19 +410,18 @@ button svg {
 
 .nav-sheet {
   width: 100%;
-  overflow: hidden;
-  max-height: 0;
-  transition: max-height 0.35s ease;
-  background: var(--nav-sheet-bg);
+  overflow: visible;
+  display: none;
+  background: linear-gradient(180deg, #35fc6545 0%, #ffffff 90%);
   border-bottom: 1px solid rgba(0, 0, 0, 0.12);
 }
 
 .nav-sheet.is-open {
-  max-height: 80vh;
+  display: block;
 }
 
 .nav-sheet__inner {
-  background: var(--nav-sheet-bg);
+  background: linear-gradient(180deg, #35fc6545 0%, #ffffff 90%);
   border-radius: 0 0 0 0;
   display: flex;
   flex-direction: column;
@@ -423,11 +429,35 @@ button svg {
 }
 
 .nav-sheet__hero {
-  background-color: #f9cd9f87 ;
+  background: linear-gradient(180deg, #35fc6545 0%, #ffffff 100%);
   padding: 3px 8px 3px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.nav-sheet__menu-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 8px 6px 12px;
+  scroll-snap-type: x mandatory;
+  list-style: none;
+  margin: 0;
+}
+
+.nav-sheet__menu-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.nav-sheet__menu-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+}
+
+.nav-sheet__menu-item {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
 }
 
 .nav-user-card {
@@ -546,7 +576,7 @@ button svg {
 }
 
 .nav-sheet__menu {
-  background: var(--nav-sheet-bg);
+  background: linear-gradient(180deg, #35fc6545 0%, #ffffff 90%);
   border-top: 1px solid rgba(0, 0, 0, 0.08);
 }
 
@@ -556,27 +586,47 @@ button svg {
   padding: 0;
 }
 
-.nav-sheet__item {
-  width: 100%;
-  border: none;
-  background: transparent;
-  padding: 2px 7px;
+.nav-sheet__menu-scroll {
   display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  font-weight: 600;
-  text-align: left;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.05);
-  font-size: 14px;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 8px 6px 12px;
+  scroll-snap-type: x mandatory;
+  list-style: none;
+  margin: 0;
 }
 
-.nav-sheet__item:last-child {
-  border-bottom: none;
+.nav-sheet__menu-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.nav-sheet__menu-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+}
+
+.nav-sheet__menu-item {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+}
+
+.nav-sheet__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  background: rgba(255, 255, 255, 0.92);
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-base);
+  transition: background-color 0.2s ease, transform 0.1s ease;
 }
 
 .nav-sheet__item:hover {
-  background: color-mix(in srgb, var(--background-alt) 80%, rgba(255, 255, 255, 0.4));
+  background: rgba(0, 0, 0, 0.04);
+  transform: translateY(-1px);
 }
 
 .nav-sheet__item-icon {
@@ -587,7 +637,7 @@ button svg {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #5f6368;
+  color: var(--accent);
 }
 
 .nav-sheet__hero-guest {
@@ -599,14 +649,14 @@ button svg {
 .nav-sheet__guest-link {
   border: none;
   background: transparent;
-  color: var(--primary);
+  color: #e8274f;
   font-weight: 600;
   text-align: left;
   padding: 0;
 }
 
 .nav-sheet__item--link {
-  color: var(--primary);
+  color: #e8274f;
   font-weight: 600;
 }
 
@@ -787,6 +837,14 @@ button svg {
   pointer-events: none;
 }
 
+.extras-list__item--skeleton .extras-list__media {
+  background: transparent;
+}
+
+.extras-list__bottom--skeleton {
+  align-items: flex-start;
+}
+
 .extras-list__media {
   position: relative;
   width: 100%;
@@ -905,6 +963,12 @@ button svg {
   font-size: clamp(1rem, 3.4vw, 1.15rem);
   letter-spacing: 0;
   font-weight: 600;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(1.2em * 2);
 }
 
 .combo-card__badges {
@@ -995,6 +1059,13 @@ button svg {
   padding: clamp(10px, 3vw, 14px) 0;
 }
 
+.combo-card__price-block--skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
 .combo-card__controls--skeleton {
   width: 100%;
 }
@@ -1014,6 +1085,7 @@ button svg {
   -webkit-box-orient: vertical;
   overflow: hidden;
   flex-grow: 1;
+  min-height: calc(1.3em * 3);
 }
 
 .combo-card__controls {
@@ -1130,6 +1202,7 @@ button svg {
   gap: 4px;
   margin: 8px 0 12px;
   color: color-mix(in srgb, var(--text) 96%, #1b1b1f);
+  min-height: 86px;
 }
 
 .combo-card__price-block > * {

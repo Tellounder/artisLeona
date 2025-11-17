@@ -54,7 +54,7 @@ export const COMBOS: Combo[] = [
     id: "combo-2",
     slug: "combo-2",
     name: "Combo 2",
-    description: "2 Pollos  + Guarnición + 4 postrecitos de la casa",
+    description: "Arte original y piezas personalizadas",
     price: 38000,
     basePrice: 38000,
     originalPrice: 52000,
